@@ -1,0 +1,11 @@
+{
+  "name": "backoffice-hub",
+  "owner": { "name": "Dimas Permana" },
+  "plugins": [
+    {
+      "name": "fullstack",
+      "source": "./plugins/fullstack",
+      "description": "Cross-repo story workflow (proto → BE → FE + QA automation) driven by workspace.yaml."
+    }
+  ]
+}

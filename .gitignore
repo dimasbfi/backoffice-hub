@@ -1,0 +1,19 @@
+# Cloned repositories — each has its own git history
+repos/*
+!repos/.gitkeep
+
+# Per-story working files (brief, plan, reports). Remove this line to commit them.
+work/*
+!work/.gitkeep
+
+# Local graph output
+graphify-out/
+
+# Personal Claude settings
+.claude/settings.local.json
+
+.DS_Store
+
+
+#Ignore vscode AI rules
+.github/instructions/codacy.instructions.md

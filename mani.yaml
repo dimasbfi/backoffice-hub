@@ -1,0 +1,52 @@
+# Repo manifest. Install mani once (`brew install mani`), then `mani sync` clones everything into repos/.
+# Clone URLs verified 2026-12-15: they match the origin remotes of the cloned repos (backoffice-config: personal PoC repo, see below).
+sync_gitignore: false
+
+projects:
+  bfi-protobuf:
+    path: repos/bfi-protobuf
+    url: git@github.com:bfi-finance/bfi-protobuf.git
+    tags: [proto, be]
+  bravo-backoffice-service:
+    path: repos/bravo-backoffice-service
+    url: git@github.com:bfi-finance/bravo-backoffice-service.git
+    tags: [be]
+  bravo-backoffice-web-ui:
+    path: repos/bravo-backoffice-web-ui
+    url: git@github.com:bfi-finance/bravo-backoffice-web-ui.git
+    tags: [fe]
+  automation-monorepo:
+    path: repos/automation-monorepo
+    url: git@github.com:bfi-finance/automation-monorepo.git
+    tags: [qa]
+  # Private env/secrets config repo. Proof of concept: the owner's PERSONAL repo dimasbfi/backoffice-workspace-config
+  # (BE secrets owned by BE). Once proven and with org permission it moves to bfi-finance: change this url and the
+  # BACKOFFICE_CONFIG_REPO default in scripts/env.sh; name and path stay. If it is missing or you have no access,
+  # `mani sync` reports a clone error for this entry only; the other repos still clone.
+  # scripts/env.sh reads it from repos/backoffice-config (override: BACKOFFICE_CONFIG_DIR / BACKOFFICE_CONFIG_REPO).
+  # Holds env config and secrets: do not run graph or other content tasks on it (it has no code).
+  backoffice-config:
+    path: repos/backoffice-config
+    url: git@github.com:dimasbfi/backoffice-workspace-config.git   # personal PoC repo; later bfi-finance
+    tags: [config]
+
+tasks:
+  status:
+    desc: Branch and dirty state of every repo
+    cmd: git status -sb | head -1; git status --porcelain | wc -l | xargs echo "changed files:"
+
+  pull:
+    desc: Fast-forward the current branch in every repo (to reset to master use scripts/sync-master.sh)
+    cmd: git pull --ff-only
+
+  branch:
+    desc: "Switch to or create a branch in place, from the current commit. For story branches use scripts/start-branch.sh <KEY> <slug> [type] [scopes] (fetches, bases on origin/master). Usage: mani run branch --tags be,fe BRANCH={type}/{KEY}/{slug}"
+    env:
+      BRANCH: ""
+    cmd: |
+      [ -n "$BRANCH" ] || { echo "BRANCH is required"; exit 1; }
+      git switch "$BRANCH" 2>/dev/null || git switch -c "$BRANCH"
+
+  graph:
+    desc: Update each repo's graphify graph (AST only, no API cost). Prefer scripts/graph.sh; never --all (it would include the config repo)
+    cmd: graphify update . >/dev/null && echo "graph updated"

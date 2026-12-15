@@ -1,0 +1,16 @@
+{
+  "folders": [
+    { "name": "⚙ workspace", "path": "." },
+    { "name": "FE · bravo-backoffice-web-ui", "path": "repos/bravo-backoffice-web-ui" },
+    { "name": "BE · bravo-backoffice-service", "path": "repos/bravo-backoffice-service" },
+    { "name": "BE · bfi-protobuf", "path": "repos/bfi-protobuf" },
+    { "name": "QA · automation-monorepo", "path": "repos/automation-monorepo" }
+  ],
+  "settings": {
+    "git.autoRepositoryDetection": "subFolders",
+    "git.repositoryScanMaxDepth": 2
+  },
+  "extensions": {
+    "recommendations": ["anthropic.claude-code", "zxh404.vscode-proto3"]
+  }
+}

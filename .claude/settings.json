@@ -1,0 +1,17 @@
+{
+  "extraKnownMarketplaces": {
+    "backoffice-hub": {
+      "source": { "source": "github", "repo": "dimasbfi/backoffice-hub" }
+    }
+  },
+  "enabledPlugins": {
+    "fullstack@backoffice-hub": true
+  },
+  "permissions": {
+    "deny": [
+      "Read(./repos/**/node_modules/**/*)",
+      "Read(./repos/**/dist/**/*)",
+      "Read(./repos/**/build/**/*)"
+    ]
+  }
+}

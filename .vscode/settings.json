@@ -1,0 +1,4 @@
+{
+  "files.exclude": { "repos": true },
+  "search.exclude": { "repos": true }
+}
