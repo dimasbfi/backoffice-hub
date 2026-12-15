@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/assets/backoffice-hub-logo.webp" alt="Backoffice Hub" width="600"></p>
+
 # backoffice-hub
 
 One workspace for shipping backoffice stories across FE, BE and QA automation, with a Claude Code plugin that runs the end-to-end workflow.
