@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/assets/backoffice-hub-logo.webp" alt="Backoffice Hub" width="600"></p>
+<p align="center"><img src="docs/assets/backoffice-hub-logo.webp" alt="Backoffice Hub" width="360"></p>
 
 # backoffice-hub
 
