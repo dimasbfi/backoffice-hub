@@ -12,7 +12,8 @@ backoffice-hub/                  your clone (older clones may still be named bac
 ├── backoffice.code-workspace    VS Code multi-root workspace
 ├── docs/system-map.md           FE ↔ BE ↔ proto ↔ automation links
 ├── plugins/fullstack/           Claude Code plugin (skills + agents)
-├── scripts/                     env.sh, sync-master.sh, start-branch.sh, graph.sh
+├── package.json                 `npm run hub`: the terminal menu (no dependencies, no install)
+├── scripts/                     hub.mjs (menu), env.sh, sync-master.sh, start-branch.sh, graph.sh
 ├── work/<KEY>/                  per-story brief, plan, reports (gitignored)
 └── repos/                       cloned repos (gitignored), incl. backoffice-config (env config, personal PoC repo)
 ```
@@ -21,7 +22,25 @@ backoffice-hub/                  your clone (older clones may still be named bac
 
 > New here, or first time on this machine? Do [Onboarding a new engineer](#onboarding-a-new-engineer-setup-once) first, then come back.
 
-Every story is the same three steps. Run the scripts from the workspace root.
+### ⭐ One command: `npm run hub`
+
+```bash
+npm run hub                       # interactive menu: arrow keys or numbers, Enter; q/Esc back
+```
+
+The menu walks you through everything below: **Workspace status** · **Sync master** · **Env config** (check or set up, SIT by default) · **Start branch** · **Ship story** · **Trace feature** · **Docs**. It shows each command before running it, needs no `npm install` (Node 18+ only) and never commits or pushes. Ship story and Trace feature open Claude Code for you.
+
+Skip the menu with a direct command:
+
+```bash
+npm run hub -- status             # branch and local changes per repo (read-only)
+npm run hub -- sync fe,be         # fresh master
+npm run hub -- env fe uat         # env setup; `env check` lists what's missing
+npm run hub -- ship DMTM-1234 --scope fe
+npm run hub -- help               # all commands
+```
+
+Prefer the plain scripts? Every story is the same three steps. Run them from the workspace root.
 
 ### 1. Bring every repo to a fresh master
 

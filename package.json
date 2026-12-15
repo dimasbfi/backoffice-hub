@@ -1,0 +1,16 @@
+{
+  "name": "backoffice-hub",
+  "private": true,
+  "description": "Backoffice Hub workspace: npm run hub opens the terminal menu (Node built-ins only, no install needed).",
+  "type": "module",
+  "scripts": {
+    "hub": "node scripts/hub.mjs",
+    "hub:status": "node scripts/hub.mjs status",
+    "hub:sync": "node scripts/hub.mjs sync",
+    "hub:env": "node scripts/hub.mjs env",
+    "hub:branch": "node scripts/hub.mjs branch"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
