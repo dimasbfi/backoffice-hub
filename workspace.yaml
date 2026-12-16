@@ -107,7 +107,13 @@ scopes:
       - packages/api-automation/tests/backoffice
       - packages/api-automation/services/backoffice
       - packages/common-module/db/backoffice
-    commands:                      # run from the repo root; scope-only eslint without --fix (verified by QA)
+    delegate:                      # QA's own harness does this scope; see ship-story/qa-delegate.md
+      session_dir: repos/automation-monorepo                  # their commands load only in a session started here
+      env_required: [BFI_VAULT_ROOT]                          # a clone of QA's knowledge-management vault
+      design_command: "/plan"
+      implement_command: "/plan"
+      handoff_dir: .claude/handoff                            # gitignored there; the one write allowed outside scope_dirs
+    commands:                     # run from the repo root; scope-only eslint without --fix (verified by QA)
       lint: "cd packages/web-automation && NODE_OPTIONS='--loader ../../alias-loader.mjs --no-warnings' npx eslint backoffice-platform && cd ../api-automation && NODE_OPTIONS='--loader ../../alias-loader.mjs --no-warnings' npx eslint tests/backoffice services/backoffice && cd ../common-module && NODE_OPTIONS='--loader ../../alias-loader.mjs --no-warnings' npx eslint db/backoffice"
       lint_web: "cd packages/web-automation && NODE_OPTIONS='--loader ../../alias-loader.mjs --no-warnings' npx eslint backoffice-platform"
       lint_api: "cd packages/api-automation && NODE_OPTIONS='--loader ../../alias-loader.mjs --no-warnings' npx eslint tests/backoffice services/backoffice"

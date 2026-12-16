@@ -1,6 +1,6 @@
 {
   "name": "fullstack",
-  "version": "0.2.9",
+  "version": "0.3.0",
   "description": "Ship a story across FE, BE, contract and QA automation repos, or one scope with --scope: analyze, plan, review, approve, implement per scope, review, report. Also syncs master and starts one story branch across repos. Team specifics come from workspace.yaml and scripts/ at the workspace root.",
   "author": { "name": "Dimas Permana" }
 }
