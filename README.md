@@ -10,7 +10,7 @@
 - **One menu for the daily routine.** `npm run hub` checks status, brings repos to a fresh `master`, sets up env config and starts story branches. No install needed.
 - **Env config without copy-paste.** `scripts/env.sh` fills FE, BE and QA env files for SIT (or any env) from a private config repo, with encrypted secrets, backups and no values ever printed.
 - **One branch name in every repo.** `{type}/{KEY}/{slug}`, for example `feat/DMTM-1234/calc-simulation`.
-- **Story to code with Claude Code.** `/fullstack:ship-story DMTM-1234` reads the Jira story, plans per repo, **waits for your approval**, then implements and reviews repo by repo, contract first.
+- **Story to code with Claude Code.** `/fullstack:ship-story DMTM-1234` reads the Jira story, plans per repo, **waits for your approval**, then implements and reviews repo by repo, contract first. The QA part is handed to QA's own harness, [AI-QAOS](#the-qa-step-handed-to-qas-harness).
 - **Safe by default.** Nothing here commits, pushes, merges or opens pull requests. You stay in control of every PR.
 
 ## Contents
@@ -48,6 +48,7 @@ Everything runs on your own machine: your terminal and your own Claude Code sess
 
 - GitHub: this repo, the private config repo `dimasbfi/backoffice-workspace-config` and the four `bfi-finance` repos.
 - Your age **public** key in the config repo's `.sops.yaml` (for BE and QA secrets).
+- For QA work: a clone of QA's `knowledge-management` vault (ask the QA team), with `BFI_VAULT_ROOT` set to it. See [The QA step](#the-qa-step-handed-to-qas-harness).
 - In Claude Code: the **Atlassian** MCP server (Jira and Confluence), so `ship-story` can read the story. The **Figma** MCP server is optional; without it, Figma links become open questions in the brief.
 
 Tested on macOS. The scripts are plain bash 3.2 (the macOS default), so Linux should work but is not tested.
@@ -240,6 +241,19 @@ flowchart LR
 
 Pipeline details: [docs/plugin.md](docs/plugin.md#ship-story-pipeline).
 
+#### The QA step: handed to QA's harness
+
+`automation-monorepo` has its own Claude Code harness, AI-QAOS, owned by QA. When a story touches `qa`, `ship-story` still runs from the workspace root, but that harness does the QA work. **This has not been tried on a real story yet.**
+
+1. After you approve the plan, `ship-story` writes the story context into `work/<KEY>/qa-handoff.md` and into QA's ignored `.claude/handoff/` folder.
+2. It **stops** and gives you a command. Run it in a session started inside the QA repo (`cd repos/automation-monorepo && claude`, then `/plan ...`) to design the test cases.
+3. Back in the first session, say you're done and give it the Zephyr IDs. It carries on with the other repos.
+4. After those are approved, it hands you `/plan` again to write the automation, then reviews the result, including any change outside `scope_dirs`.
+
+Before you start, set `BFI_VAULT_ROOT` to your vault clone. If you can't run their commands, `ship-story` asks before falling back to its own implementer.
+
+The second session is needed because QA's `bfi-qaos` plugin currently fails to load. **Don't install it from your local clone:** that is likely to copy the whole QA repo, config secrets included, into `~/.claude`. Details: [docs/qa-harness.md](docs/qa-harness.md).
+
 #### Alternative: start the branch yourself
 
 `ship-story` creates the branch for you. Without it:
@@ -302,6 +316,7 @@ The team's single source of truth. The plugin and the scripts hold no team facts
 | `scopes.<name>.rules` | repo rules the agents must follow |
 | `scopes.<name>.graph` | `false` skips the code graph (proto) |
 | `scopes.qa.scope_dirs` | the only folders agents may write in the shared QA monorepo |
+| `scopes.qa.delegate` | hands the scope to the repo's own harness: where to start the session, which commands, which variables, where the handoff goes |
 | `order`, `merge_order` | build order (contract first) and PR merge order |
 
 The hub reads only `scopes.<name>.repo` and `.path` with a small built-in reader, so keep the current layout (two-space scope names, four-space keys).
@@ -320,6 +335,7 @@ Clone URLs and folders for `mani sync`, plus the `status`, `pull`, `branch` and 
 | `ENV_KEEP_KEYS` | empty | `env.sh`: extra key names never overwritten when they have a value |
 | `SOPS_AGE_KEY_FILE` | sops default (`~/Library/Application Support/sops/age/keys.txt` on macOS) | `sops` decryption for BE; QA's config tool expects it set |
 | `AUTOMATION_CONFIG_REPO` | none | QA's own config tool (see QA's `docs/config-and-secret-management.md`) |
+| `BFI_VAULT_ROOT` | none | QA's harness (AI-QAOS): where the `knowledge-management` vault clone is |
 | `NO_COLOR` | unset | hub: plain output |
 
 ### Config repo
@@ -338,7 +354,7 @@ What never happens, in the hub, the scripts or the plugin:
 - **No half-done env setup.** Everything is decrypted and checked before the first write; a refusal or decrypt error leaves nothing changed.
 - **No lost values.** Existing lines are never deleted; the old file is backed up first (outside every repo, with a name that is never reused); files are `chmod 600`.
 - **No code before approval.** `ship-story` stops after the plan and waits for you.
-- **No writes outside the team's folders in the shared QA monorepo** (`scope_dirs`).
+- **No writes outside the team's folders in the shared QA monorepo** (`scope_dirs`). The one exception is the ignored handoff file in its `.claude/handoff/`.
 
 ## Troubleshooting
 

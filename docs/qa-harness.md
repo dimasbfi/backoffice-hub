@@ -22,8 +22,16 @@ The two don't conflict technically. AI-QAOS finds its workspace by looking for `
 - AI-QAOS commands need the vault: set `BFI_VAULT_ROOT` to a `knowledge-management` clone, or they hard-stop.
 - AI-QAOS routes to user-scope plugins (superpowers, Atlassian/Figma MCP, ...), which must exist in your own setup.
 
+## Delegation from `ship-story` (not yet tested end to end)
+
+The `qa` scope has a `delegate` block in `workspace.yaml`. `/fullstack:ship-story` writes the brief, plan and changes into a handoff, then stops and gives you the command to run in a session inside `repos/automation-monorepo`: `/plan` once to design test cases, once to automate them. Set `BFI_VAULT_ROOT` first. Steps: `plugins/fullstack/skills/ship-story/qa-delegate.md`.
+
+It is not called from the workspace session because the `bfi-qaos` plugin fails to load: `agents` in its `.claude-plugin/plugin.json` must list `.md` files, not a folder. Report this to QA. Even once fixed, load it with `--plugin-dir`: installing it from the local clone is likely to copy the whole repo, config secrets included, into `~/.claude`.
+
+Still to prove: a real run, including that `/plan` stops after test design when asked.
+
 ## Open decisions (to agree with the QA harness maintainers)
 
-1. For the `qa` scope, should `/fullstack:ship-story` delegate to AI-QAOS (`/context` in the analyze stage, `/plan` for the QA scope, `/validate` before PRs) instead of the generic `scope-implementer`?
+1. Does `/validate` run before merge (`SKILL.md`) or after SIT (`AI-QAOS.md`)? It stays outside the pipeline until then.
 2. Should both efforts converge on one workspace (one marker, one repo list, one graph location)?
 3. Should `docs/system-map.md` be generated from the vault's Feature-to-API maps instead of being written by hand?
