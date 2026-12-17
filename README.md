@@ -72,7 +72,7 @@ npm run hub -- env check   # see what's missing, then set up fe, be and qa
 ## Daily flow
 
 ```bash
-npm run hub -- sync        # 1. fresh master in every repo (dirty repos are skipped)
+npm run hub -- sync        # 1. fresh master in every repo, then their code graphs (dirty repos are skipped)
 npm run hub -- env fe      # 2. env config, SIT by default (also be, qa; e.g. `env fe uat`)
 ```
 
@@ -100,8 +100,9 @@ Working files (brief, plan, per-repo reports) go to `work/<KEY>/`, which is neve
 | Item | Asks | Runs |
 |---|---|---|
 | **Workspace status** | nothing | branch, local changes, ahead/behind per repo; whether the config checkout exists |
-| **Sync master** | all repos or some | `scripts/sync-master.sh [scopes]` |
+| **Sync master** | all repos or some | `scripts/sync-master.sh [scopes]`, then `scripts/graph.sh` for the repos it synced |
 | **Env config** | check / set up / dry run → scope → env | `scripts/env.sh ...` |
+| **Code graphs** | nothing | `scripts/graph.sh <scope>` per repo |
 | **Start branch** | key, slug, type, repos | `scripts/start-branch.sh <KEY> <slug> <type> <scopes>` |
 | **Ship story** | key, repos, extra context | `claude "/fullstack:ship-story ..."` |
 | **Trace feature** | feature or endpoint | `claude "/fullstack:trace-feature ..."` |
@@ -113,6 +114,7 @@ Skip the menu with `npm run hub -- <command>`:
 |---|---|
 | `status` | `npm run hub -- status` |
 | `sync [scopes]` | `npm run hub -- sync fe,be` |
+| `graph` | `npm run hub -- graph` |
 | `env <fe\|be\|qa> [env] [--dry-run]` | `npm run hub -- env fe uat` |
 | `env check [fe\|be\|qa\|all] [env]` | `npm run hub -- env check be` |
 | `branch <KEY> <slug> [type] [scopes]` | `npm run hub -- branch DMTM-1234 calc-simulation fix fe,be` |
@@ -120,7 +122,7 @@ Skip the menu with `npm run hub -- <command>`:
 | `trace <feature>` | `npm run hub -- trace "loan approval"` |
 | `docs`, `help` | `npm run hub -- help` |
 
-**Sync master** and **Env check** run every repo side by side, with a live line per repo: a spinner while it runs, then `✔` done, `↓` skipped or `✖` failed, and the issues under it. Exit codes stay the scripts' own.
+**Sync master**, **Code graphs** and **Env check** run every repo side by side, with a live line per repo: a spinner while it runs, then `✔` done, `↓` skipped or `✖` failed, and the issues under it. Exit codes stay the scripts' own.
 
 Shortcuts: `npm run hub:status`, `hub:sync`, `hub:env`, `hub:branch`. `env` words can come in any order (`env uat fe --dry-run`).
 
@@ -250,7 +252,7 @@ An empty or placeholder `GH_PACKAGE_READ_TOKEN` prints a `todo`: put your own Gi
 ### graph.sh
 
 ```bash
-scripts/graph.sh
+scripts/graph.sh [scopes]
 ```
 
 Refreshes each repo's graphify graph in `repos/<name>/graphify-out/` (AST only, no API cost). Skips scopes with `graph: false` (proto: agents read `.proto` files directly) and repos not cloned. It adds `graphify-out/` to the repo's `.git/info/exclude` so graphs can't be committed, and never builds a graph at the workspace root.

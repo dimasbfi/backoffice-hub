@@ -20,10 +20,11 @@ const USAGE = `Backoffice Hub: the daily workspace steps in one place.
 Usage (from the workspace root):
   npm run hub                                       interactive menu: arrows or numbers, Enter; q/Esc back; Ctrl+C quit
   npm run hub -- status                             branch and local changes per repo (read-only, no fetch)
-  npm run hub -- sync [scopes]                      fresh master: scripts/sync-master.sh (all, or e.g. fe,be)
+  npm run hub -- sync [scopes]                      fresh master, then code graphs (all, or e.g. fe,be)
   npm run hub -- env <fe|be|qa> [env] [--dry-run]   set up env config (env defaults to sit)
   npm run hub -- env check [fe|be|qa|all] [env]     what is missing (names only, never values)
   npm run hub -- branch <KEY> <slug> [type] [scopes] story branch: scripts/start-branch.sh
+  npm run hub -- graph                              refresh each repo's code graph: scripts/graph.sh
   npm run hub -- ship <KEY> [--scope fe|be|qa] [extra context]   Claude Code: /fullstack:ship-story
   npm run hub -- trace <feature or endpoint>        Claude Code: /fullstack:trace-feature
   npm run hub -- docs                               where the docs are
@@ -42,8 +43,8 @@ function readScopes() {
     if (/^\S/.test(line) && !line.startsWith('#')) { inScopes = /^scopes:\s*$/.test(line); cur = null; continue; }
     if (!inScopes) continue;
     let m = line.match(/^ {2}([A-Za-z0-9_-]+):\s*$/);
-    if (m) { cur = { name: m[1], repo: '', path: '' }; scopes.push(cur); continue; }
-    m = cur && line.match(/^ {4}(repo|path):\s*["']?([^"'\s]+)["']?\s*$/);
+    if (m) { cur = { name: m[1], repo: '', path: '', graph: '' }; scopes.push(cur); continue; }
+    m = cur && line.match(/^ {4}(repo|path|graph):\s*["']?([^"'\s]+)["']?\s*$/);
     if (m) cur[m[1]] = m[2];
   }
   return scopes.filter((s) => s.path);
@@ -172,7 +173,33 @@ async function syncRepos(list) {
       return { state: last.startsWith('ok') ? 'done' : last.startsWith('skip') ? 'skipped' : 'failed', title: `${s}  ${text}` };
     },
   })));
-  return codes.some((c) => c !== 0) ? 1 : 0;
+  // then refresh the code graphs of the repos that are now on a fresh master, so agents read current code
+  const synced = scopes.filter((_, i) => codes[i] === 0);
+  const graphs = synced.length ? await graphRepos(synced) : 0;
+  return codes.some((c) => c !== 0) || graphs !== 0 ? 1 : 0;
+}
+
+// Code graphs, one graph.sh per repo at once (graphify update; a first graph is built in Claude Code).
+async function graphRepos(only) {
+  // scopes with `graph: false` (proto) have no graph by design: left out, not shown as skipped
+  const all = readScopes().filter((s) => s.graph !== 'false' && (!only || only.includes(s.name)));
+  if (!all.length) return 0;
+  if (only) console.log('');             // after Sync master: a gap between the two lists
+  let failed = false;
+  const fail = (row) => { failed = true; return row; };
+  const codes = await taskList('Code graphs', all.map((s) => ({
+    title: `${s.name}  ${s.path}`,
+    file: 'graph.sh',
+    args: [s.name],
+    finish: (code, lines) => {
+      const last = [...lines].reverse().find((l) => /^(ok|skip|FAIL|new)\s/.test(l)) ?? lines.at(-1) ?? `exit code ${code}`;
+      if (/^ok\s/.test(last)) return { state: 'done', title: `${s.name}  updated` };
+      if (/not cloned/.test(last)) return { state: 'skipped', title: `${s.name}  not cloned (run: mani sync)` };
+      if (/^new\s/.test(last)) return fail({ state: 'failed', title: `${s.name}  no graph yet`, details: [`build it once: cd ${s.path} && claude, then /graphify .`] });
+      return fail({ state: 'failed', title: `${s.name}  ${last.replace(/^FAIL\s+/, 'graphify update failed: ')}` });
+    },
+  })));
+  return failed || codes.some((c) => c !== 0) ? 1 : 0;
 }
 
 // Env check, one env.sh check per scope at once. Same exit codes as the script (2: config checkout missing).
@@ -291,6 +318,7 @@ function direct(argv) {
     case 'status': return args.length ? usageError('status takes no arguments') : status();
     case 'sync': return args.length > 1 ? usageError('sync: one scope list, e.g. fe,be') : syncRepos(args[0]);
     case 'env': return envCmd(args);
+    case 'graph': return args.length ? usageError('graph takes no arguments') : graphRepos();
     case 'branch': return args.length < 2 ? usageError('branch: <KEY> <slug> [type] [scopes]') : script('start-branch.sh', args);
     case 'ship': { const r = shipPrompt(args); return r.error ? usageError(r.error) : claude(r.prompt); }
     case 'trace': return args.length ? claude(`/fullstack:trace-feature ${args.join(' ')}`) : usageError('trace: what feature or endpoint?');
@@ -466,8 +494,9 @@ async function traceWizard() {
 
 const MENU = [
   { label: 'Workspace status', desc: 'branch and local changes per repo; read-only, no fetch', value: status },
-  { label: 'Sync master', desc: 'fresh master in all or some repos (scripts/sync-master.sh); skips repos with changes', value: syncWizard },
+  { label: 'Sync master', desc: 'fresh master in all or some repos, then their code graphs (sync-master.sh, graph.sh); skips repos with changes', value: syncWizard },
   { label: 'Env config', desc: 'check or set up FE/BE/QA env config, SIT by default (scripts/env.sh)', value: envWizard },
+  { label: 'Code graphs', desc: "refresh each repo's graphify graph for the agents (scripts/graph.sh); no API cost", value: () => graphRepos() },
   { label: 'Start branch', desc: 'one story branch in the repos you pick (scripts/start-branch.sh)', value: branchWizard },
   { label: 'Ship story', desc: 'Claude Code /fullstack:ship-story: plan, your approval, then build', value: shipWizard },
   { label: 'Trace feature', desc: 'Claude Code /fullstack:trace-feature: where a feature lives in every repo', value: traceWizard },
