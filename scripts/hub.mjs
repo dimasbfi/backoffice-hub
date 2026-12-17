@@ -3,7 +3,7 @@
 // Node built-ins only, so nobody needs `npm install` at the workspace root.
 // It only calls the existing scripts (scripts/*.sh) and Claude Code; their safety checks stay theirs.
 // It never commits, pushes or opens PRs, and never reads or prints env values.
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -53,7 +53,8 @@ function readScopes() {
 const shq = (a) => (/^[\w@%+=:,./-]+$/.test(a) ? a : `'${String(a).replace(/'/g, `'\\''`)}'`);
 
 function run(cmd, args) {
-  console.log(`\n${cyan('$')} ${[cmd, ...args].map(shq).join(' ')}\n`);
+  screen();
+  console.log('');
   const ignore = () => {};               // Ctrl+C goes to the child; the hub stays alive
   process.on('SIGINT', ignore);
   const r = spawnSync(cmd, args, { cwd: ROOT, stdio: 'inherit' });
@@ -75,6 +76,126 @@ function claude(prompt) {
     console.log(`  cd ${shq(ROOT)} && claude ${shq(prompt)}`);
   }
   return r.code;
+}
+
+// TTY: every step starts on a clean screen under a header that says where you are.
+let crumb = '';
+let inMenu = false;                      // direct commands (`npm run hub -- sync`) never clear your terminal
+function screen() {
+  if (!TTY || !inMenu) return;
+  console.clear();
+  console.log(`${bold('Backoffice Hub')}${crumb ? ` ${dim('›')} ${bold(crumb)}` : ''} ${dim(ROOT)}`);
+}
+
+// ---------- task list: a live line per repo, all running side by side (listr-style, no packages) --
+const SPIN = '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏';
+const MARK = { running: (f) => yellow(SPIN[f % SPIN.length]), done: () => green('✔'), skipped: () => yellow('↓'), failed: () => red('✖') };
+const MAX_DETAILS = 8;
+
+// Run one script with its output captured line by line (no prompts: git may not ask for credentials).
+function runCaptured(file, args, onLine) {
+  return new Promise((done) => {
+    const child = spawn(join('scripts', file), args, {
+      cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, GIT_TERMINAL_PROMPT: '0', NO_COLOR: '1' },
+    });
+    const lines = [];
+    const reader = () => {
+      let rest = '';
+      return {
+        add: (buf) => { const parts = (rest + buf).split('\n'); rest = parts.pop(); parts.filter((l) => l.trim()).forEach((l) => { lines.push(l); onLine(l); }); },
+        end: () => { if (rest.trim()) { lines.push(rest); onLine(rest); } },
+      };
+    };
+    const out = reader(), err = reader();
+    child.stdout.on('data', out.add);
+    child.stderr.on('data', err.add);
+    child.on('error', (e) => done({ code: 127, lines: [...lines, `could not start scripts/${file}: ${e.message}`] }));
+    child.on('close', (code, signal) => { out.end(); err.end(); done({ code: code ?? (signal ? 130 : 1), lines }); });
+  });
+}
+
+// jobs: [{ title, file, args, finish(code, lines) -> { state: done|skipped|failed, title, details? } }]
+async function taskList(title, jobs) {
+  const rows = jobs.map((j) => ({ title: j.title, state: 'running', output: '', details: [] }));
+  const width = () => (process.stdout.columns || 100) - 1;
+  const cut = (str, indent) => (str.length > width() - indent ? `${str.slice(0, width() - indent - 1)}…` : str);
+  let frame = 0, drawn = 0;
+  const draw = (final) => {
+    const count = (st) => rows.filter((r) => r.state === st).length;
+    const summary = [['done', 'ok'], ['skipped', 'skipped'], ['failed', 'failed']]
+      .filter(([st]) => count(st)).map(([st, word]) => `${count(st)} ${word}`).join(' · ');
+    const head = !final ? MARK.running(frame) : count('failed') ? MARK.failed() : count('skipped') ? MARK.skipped() : MARK.done();
+    const lines = [`${head} ${bold(title)}${final ? `  ${dim(summary)}` : ''}`];
+    for (const r of rows) {
+      lines.push(`  ${MARK[r.state](frame)} ${cut(r.title, 4)}`);
+      if (r.state === 'running' && r.output) lines.push(`    ${dim(`→ ${cut(r.output.trim(), 6)}`)}`);
+      for (const d of r.details) lines.push(`    ${dim(cut(d, 4))}`);
+    }
+    if (TTY && drawn) process.stdout.write(`\x1b[${drawn}F\x1b[J`);
+    process.stdout.write(`${lines.join('\n')}\n`);
+    drawn = lines.length;
+  };
+  const ignore = () => {};               // Ctrl+C reaches the scripts; the hub stays to show where they stopped
+  process.on('SIGINT', ignore);
+  let timer = null;
+  if (TTY) { process.stdout.write('\x1b[?25l'); draw(false); timer = setInterval(() => { frame++; draw(false); }, 80); }
+  const codes = await Promise.all(jobs.map(async (j, i) => {
+    const { code, lines } = await runCaptured(j.file, j.args, (l) => { rows[i].output = l; });
+    Object.assign(rows[i], { details: [], ...j.finish(code, lines) });
+    return code;
+  }));
+  if (timer) clearInterval(timer);
+  draw(true);
+  if (TTY) process.stdout.write('\x1b[?25h');
+  process.removeListener('SIGINT', ignore);
+  return codes;
+}
+
+// Sync master, one sync-master.sh per repo at once. Same exit code as the script: 1 if any skipped or failed.
+async function syncRepos(list) {
+  const all = readScopes();
+  const names = all.map((s) => s.name);
+  const scopes = !list || list === 'all' ? names : list.split(',').filter(Boolean);
+  const bad = scopes.filter((s) => !names.includes(s));
+  if (!scopes.length || bad.length) {
+    console.error(red(`unknown scope(s): ${bad.join(',') || '(none)'}; use ${names.join(', ')} or all, as a comma list without spaces`));
+    return 1;
+  }
+  const codes = await taskList('Sync master', scopes.map((s) => ({
+    title: `${s}  ${all.find((x) => x.name === s).path}`,
+    file: 'sync-master.sh',
+    args: [s],
+    finish: (code, lines) => {
+      const last = [...lines].reverse().find((l) => /^(ok|skip|FAIL)\s/.test(l));
+      if (!last) return { state: 'failed', title: `${s}  ${lines.at(-1) ?? `exit code ${code}`}` };
+      const text = last.replace(/^(ok|skip|FAIL)\s+\S+ \([^)]*\): /, '');
+      return { state: last.startsWith('ok') ? 'done' : last.startsWith('skip') ? 'skipped' : 'failed', title: `${s}  ${text}` };
+    },
+  })));
+  return codes.some((c) => c !== 0) ? 1 : 0;
+}
+
+// Env check, one env.sh check per scope at once. Same exit codes as the script (2: config checkout missing).
+async function envCheck(scope, env) {
+  const scopes = !scope || scope === 'all' ? ENV_SCOPES : [scope];
+  const codes = await taskList(`Env check · ${env || 'sit'}`, scopes.map((s) => ({
+    title: s,
+    file: 'env.sh',
+    args: ['check', s, ...(env ? [env] : [])],
+    finish: (code, lines) => {
+      const issues = lines.filter((l) => /^(miss|warn|error)\b/.test(l));
+      const miss = lines.filter((l) => /^miss\b/.test(l)).length;
+      const warn = lines.filter((l) => /^warn\b/.test(l)).length;
+      const warnings = warn ? `${warn} warning${warn > 1 ? 's' : ''}` : '';
+      const details = issues.length || code === 0 ? issues.slice(0, MAX_DETAILS) : lines.slice(-1);
+      if (issues.length > MAX_DETAILS) details.push(`… ${issues.length - MAX_DETAILS} more: scripts/env.sh check ${s}${env ? ` ${env}` : ''}`);
+      const text = code === 0 ? ['complete', warnings].filter(Boolean).join(', ')
+        : code === 2 ? 'config checkout missing'
+        : [miss && `${miss} missing`, warnings].filter(Boolean).join(', ') || `exit code ${code}`;
+      return { state: code === 0 ? 'done' : 'failed', title: `${s}  ${text}`, details };
+    },
+  })));
+  return codes.includes(2) ? 2 : codes.some((c) => c !== 0) ? 1 : 0;
 }
 
 const git = (dir, args) => {
@@ -122,7 +243,8 @@ function envCmd(args) {
   }
   if (check) {
     if (dry) return usageError('env: --dry-run is for setup, not check');
-    return script('env.sh', ['check', ...(scope ? [scope] : []), ...(env ? [env] : [])]);
+    screen();
+    return envCheck(scope, env);
   }
   if (!scope || scope === 'all') return usageError('env: name a scope to set up (fe, be or qa), or use `env check`');
   return script('env.sh', [scope, ...(env ? [env] : []), ...(dry ? ['--dry-run'] : [])]);
@@ -167,7 +289,7 @@ function direct(argv) {
   switch ((cmd || '').toLowerCase()) {
     case 'help': case '--help': case '-h': console.log(USAGE); return 0;
     case 'status': return args.length ? usageError('status takes no arguments') : status();
-    case 'sync': return args.length > 1 ? usageError('sync: one scope list, e.g. fe,be') : script('sync-master.sh', args);
+    case 'sync': return args.length > 1 ? usageError('sync: one scope list, e.g. fe,be') : syncRepos(args[0]);
     case 'env': return envCmd(args);
     case 'branch': return args.length < 2 ? usageError('branch: <KEY> <slug> [type] [scopes]') : script('start-branch.sh', args);
     case 'ship': { const r = shipPrompt(args); return r.error ? usageError(r.error) : claude(r.prompt); }
@@ -215,8 +337,12 @@ async function ask(question, { def = '' } = {}) {
   return answer.trim() || def;
 }
 
-// items: [{ label, desc?, value }]; returns the value, or null for back (q / Esc / empty)
-async function select(title, items) {
+// items: [{ label, desc?, value }]; returns the value, or null for back (q / Esc / empty / "← Main menu")
+async function select(title, items, { main = false } = {}) {
+  if (TTY) {
+    screen();
+    if (!main) items = [...items, { label: '← Main menu', desc: 'back without running anything', value: null }];
+  }
   if (!TTY) {
     console.log(`\n${bold(title)}`);
     items.forEach((it, i) => console.log(`  ${i + 1}. ${it.label}${it.desc ? dim(`  ${it.desc}`) : ''}`));
@@ -277,7 +403,9 @@ async function chooseScopes(verb) {
 
 async function syncWizard() {
   const scopes = await chooseScopes('Sync master');
-  return scopes === null ? null : script('sync-master.sh', scopes === 'all' ? [] : [scopes]);
+  if (scopes === null) return null;
+  screen();
+  return syncRepos(scopes);
 }
 
 async function envWizard() {
@@ -348,20 +476,25 @@ const MENU = [
 ];
 
 async function menu() {
-  console.log(`${bold('Backoffice Hub')} ${dim(ROOT)}`);
+  inMenu = true;
+  if (!TTY) console.log(`${bold('Backoffice Hub')} ${dim(ROOT)}`);
   for (;;) {
-    const action = await select('What do you want to do?', MENU);
+    crumb = '';
+    const action = await select('What do you want to do?', MENU, { main: true });
     if (action === 'exit' || action === null) bye(0);
+    crumb = MENU.find((m) => m.value === action).label;
+    screen();
     const code = await action();
-    if (code === null) continue;
-    console.log(code === 0 ? green('\n✔ done') : red(`\n✖ exit code ${code}`));
-    if (TTY) await ask('Press Enter to return to the menu');
+    if (code !== null) {
+      console.log(code === 0 ? green('\n✔ done') : red(`\n✖ exit code ${code}`));
+      if (TTY) await ask('Press Enter to return to the menu');
+    }
   }
 }
 
 // ---------- main ----------------------------------------------------------------------------------
 try {
-  if (process.argv.length > 2) process.exit(direct(process.argv.slice(2)));
+  if (process.argv.length > 2) process.exit(await direct(process.argv.slice(2)));
   await menu();
 } catch (e) {
   console.error(red(`hub: ${e.message}`));

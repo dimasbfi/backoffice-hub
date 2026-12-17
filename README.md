@@ -95,7 +95,7 @@ Working files (brief, plan, per-repo reports) go to `work/<KEY>/`, which is neve
 
 ## Hub CLI
 
-`npm run hub` opens a menu. It needs Node.js 18+ and no packages. Each item shows the command it runs, passes its exit code back and returns to the menu. The hub only calls the [scripts](#scripts) and `claude`; it adds no logic of its own except `status`.
+`npm run hub` opens a menu. It needs Node.js 18+ and no packages. Each item passes its exit code back and returns to the menu. The hub only calls the [scripts](#scripts) and `claude`; it adds no logic of its own except `status`.
 
 | Item | Asks | Runs |
 |---|---|---|
@@ -119,6 +119,8 @@ Skip the menu with `npm run hub -- <command>`:
 | `ship <KEY> [--scope X] [context]` | `npm run hub -- ship DMTM-1234 --scope=fe keep the old filter` |
 | `trace <feature>` | `npm run hub -- trace "loan approval"` |
 | `docs`, `help` | `npm run hub -- help` |
+
+**Sync master** and **Env check** run every repo side by side, with a live line per repo: a spinner while it runs, then `✔` done, `↓` skipped or `✖` failed, and the issues under it. Exit codes stay the scripts' own.
 
 Shortcuts: `npm run hub:status`, `hub:sync`, `hub:env`, `hub:branch`. `env` words can come in any order (`env uat fe --dry-run`).
 
@@ -279,6 +281,7 @@ The `fullstack` plugin in `plugins/fullstack/` turns a Jira story into reviewed 
   Trusting the folder may also offer the install, but don't rely on it: a skipped prompt leaves the plugin uninstalled.
 - **Update:** installed plugins are cached copies and don't follow `main`. After a change is merged, run `claude plugin marketplace update backoffice-hub && claude plugin update fullstack@backoffice-hub`, then restart Claude Code. Or in Claude Code: `/plugin`, pick the `backoffice-hub` marketplace, update.
 - **Check:** `claude plugin list` should show `fullstack@backoffice-hub`.
+- **Progress line:** while `ship-story` runs, a stepper under the prompt shows where it is: `DMTM-1234  ●──●──◉──○──○──○──○──○  Review · 3/8`. Green steps are done, the blue one blinks while it runs, amber `◉` waits for you, red `✖` stopped. It reads `work/<KEY>/progress.json` and disappears a minute after the run ends.
 - **MCP servers:** Atlassian (Jira, Confluence) is required for `ship-story`. Figma is optional; without it, Figma links become open questions in the brief.
 
 ### Commands

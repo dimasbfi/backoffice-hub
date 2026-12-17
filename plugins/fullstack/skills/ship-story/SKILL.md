@@ -16,6 +16,8 @@ The first word is the Jira key (KEY). If the rest contains a scope option in eit
 Read `workspace.yaml` at the workspace root first. It defines the scopes (repo path, commands, owner team), the `order`, `merge_order` and `branch_pattern`. If it's missing, or a command the current stage needs is still `TODO`, stop and tell the developer which value to fill in.
 
 Working folder: `work/<KEY>/` (create it). Brief: `01-brief.md`. Plan: `02-plan.md`. Per-scope reports: `03-impl-<scope>.md`.
+
+**Progress line.** The plugin draws a stepper under the prompt from `work/<KEY>/progress.json`. Write that whole file with the Write tool each time you start a step, stop to wait for the developer, stop on a failure, or resume: `{"stage": "<stage>", "state": "<running|waiting|failed|done>"}`. Stages by step: 1 `task`, 2 `plan`, 3 `review`, 4 `approval` (always `waiting`), 5 `branch`, 6 `implement`, 7 and 8 `check`, 9 `report`; after the report, `report` with `done`. A wait inside a step (a QA handoff, a `stop` line, a question) is that step's stage with `waiting`. It only draws the line: never skip, reorder or delay a step for it.
 You are the orchestrator. Delegate every stage to its subagent and don't do the stages yourself. Each subagent sees only its prompt, so give it the full paths, the scope name and everything else it needs.
 
 1. **Analyze**: run `story-analyst` with KEY, the brief path and the extra context.
