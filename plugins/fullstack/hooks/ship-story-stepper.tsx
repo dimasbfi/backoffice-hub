@@ -1,7 +1,9 @@
 // Ship-story stepper: one line under the prompt while /fullstack:ship-story runs.
 //   DMTM-1234  ●──●──●──○──○──○──○──○  Approval · waiting for you · 4/8
 // ship-story writes work/<KEY>/progress.json at each step ({ "stage", "state" }); this module
-// watches those writes and draws the line. Nothing is read from disk and nothing else is changed.
+// watches those writes and draws the line. It also infers the stage from the files the pipeline
+// always writes (brief, plan, per-scope reports), so a skipped progress write only lags the line.
+// Nothing is read from disk and nothing else is changed.
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderElement } from 'claude-code'
 
@@ -11,6 +13,13 @@ const STAGES = ['task', 'plan', 'review', 'approval', 'branch', 'implement', 'ch
 const LABELS = ['Task', 'Plan', 'Review', 'Approval', 'Branch', 'Implement', 'Check', 'Report']
 const STATES: readonly StepperState[] = ['running', 'waiting', 'failed', 'done']
 const PROGRESS = /[\\/]work[\\/]([^\\/]+)[\\/]progress\.json$/
+// work/<KEY>/<file> the pipeline writes, and the stage that is running once it exists
+const ARTIFACTS: readonly [RegExp, number][] = [
+  [/^01-brief\.md$/, 1], // brief done: planning
+  [/^02-plan\.md$/, 2], // plan written: plan review
+  [/^03-impl-[a-z]+\.md$/, 5], // a scope report: implementing
+]
+const WORK_FILE = /[\\/]work[\\/]([^\\/]+)[\\/]([^\\/]+)$/
 const BLINK_MS = 500
 const DONE_SHOWN_MS = 60_000
 
@@ -31,6 +40,21 @@ export function parseProgress(key: string, content: string): StepperRun | null {
   }
 }
 
+// The stage a pipeline file stands for, as a running stage of that story; null for any other path.
+export function inferFromPath(path: string): StepperRun | null {
+  const match = WORK_FILE.exec(path)
+  if (!match) return null
+  const [, key = '', file = ''] = match
+  const hit = ARTIFACTS.find(([pattern]) => pattern.test(file))
+  return hit ? { key, stage: hit[1], state: 'running' } : null
+}
+
+// An inferred stage only moves the line forward within the same story; another story starts afresh.
+export function advance(current: StepperRun | null, inferred: StepperRun): StepperRun | null {
+  if (current && current.key === inferred.key && current.stage >= inferred.stage) return null
+  return inferred
+}
+
 // Timers live with the module; a reload starts them again from the stored run.
 let blink: { cancel: () => void } | undefined
 let expire: { cancel: () => void } | undefined
@@ -47,6 +71,13 @@ async function show($: EngineInterface, next: StepperRun | null) {
   }
 }
 
+// A pipeline file was written, by the main loop or a subagent: move the line if it is ahead.
+async function follow($: EngineInterface, path: string) {
+  const inferred = inferFromPath(path)
+  const next = inferred ? advance(await read($, run), inferred) : null
+  if (next) await show($, next)
+}
+
 export const register: Register = (on) => {
 
   // After a reload the module's timers are gone; the stored run is not.
@@ -59,15 +90,28 @@ export const register: Register = (on) => {
   on('tool.call', { tool: 'Write' }, async ($, e, next) => {
     const result = await next(e)
     try {
-      const match = PROGRESS.exec(e.file_path)
-      const wrote = result.deny === undefined && result.isError !== true
-      const parsed = match && wrote ? parseProgress(match[1] ?? '', e.content) : null
-      if (parsed) await show($, parsed)
+      if (result.deny === undefined && result.isError !== true) {
+        const match = PROGRESS.exec(e.file_path)
+        const parsed = match ? parseProgress(match[1] ?? '', e.content) : null
+        if (parsed) await show($, parsed)
+        else await follow($, e.file_path)
+      }
     } catch {
       // the stepper is decoration: a failure here never touches the write
     }
     return result
   }).catch(($, e, next) => next(e)) // never in the write's way, even if this hook breaks
+
+  // reports are often appended to (a second review round): an edit counts like a write
+  on('tool.call', { tool: 'Edit' }, async ($, e, next) => {
+    const result = await next(e)
+    try {
+      if (result.deny === undefined && result.isError !== true) await follow($, e.file_path)
+    } catch {
+      // as above
+    }
+    return result
+  }).catch(($, e, next) => next(e))
 
   on('ui.render', { component: 'StatusLine' }, async ($, e, next) => {
     const current = await read($, run)

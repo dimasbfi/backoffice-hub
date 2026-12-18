@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { parseProgress } from './ship-story-stepper'
+import { advance, inferFromPath, parseProgress } from './ship-story-stepper'
 
 const STATUS_LINE = {
   plugin: 'fullstack',
@@ -53,5 +53,32 @@ test('the stepper follows the progress file and stays out of the way otherwise',
   ui = await $.ui.mount(STATUS_LINE)
   expect((await ui.find({ type: 'Text', text: /Branch/ }))?.text).toBe('  Branch · stopped · 5/8')
   expect((await ui.find({ type: 'Text', text: '✖' }))?.text).toBe('✖')
+  await ui.unmount()
+})
+
+test('pipeline files set the stage, only forward within a story', () => {
+  expect(inferFromPath('/ws/work/K-1/01-brief.md')).toEqual({ key: 'K-1', stage: 1, state: 'running' })
+  expect(inferFromPath('/ws/work/K-1/02-plan.md')).toEqual({ key: 'K-1', stage: 2, state: 'running' })
+  expect(inferFromPath('/ws/work/K-1/03-impl-be.md')).toEqual({ key: 'K-1', stage: 5, state: 'running' })
+  expect(inferFromPath('/ws/work/K-1/notes.md')).toBe(null)
+  expect(inferFromPath('/ws/src/02-plan.md')).toBe(null)
+
+  const atApproval = { key: 'K-1', stage: 3, state: 'waiting' as const }
+  expect(advance(atApproval, { key: 'K-1', stage: 2, state: 'running' })).toBe(null)
+  expect(advance(atApproval, { key: 'K-1', stage: 5, state: 'running' })).toEqual({ key: 'K-1', stage: 5, state: 'running' })
+  expect(advance(atApproval, { key: 'K-2', stage: 1, state: 'running' })).toEqual({ key: 'K-2', stage: 1, state: 'running' })
+  expect(advance(null, { key: 'K-1', stage: 1, state: 'running' })).toEqual({ key: 'K-1', stage: 1, state: 'running' })
+})
+
+test('a subagent writing the plan moves the line to Review', async ($, on) => {
+  on('tool.call', () => ({ result: {} }))
+  on('ui.render', ($, e) => {
+    const { Text } = $.ui.resolve(e)
+    return <Text>engine line</Text>
+  })
+
+  await $.tool.call({ tool: 'Write' as const, file_path: '/ws/work/DMTM-7/02-plan.md', content: '# plan', agentId: 'planner-1' })
+  const ui = await $.ui.mount(STATUS_LINE)
+  expect((await ui.find({ type: 'Text', text: /Review/ }))?.text).toBe('  Review · 3/8')
   await ui.unmount()
 })
