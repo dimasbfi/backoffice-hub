@@ -17,3 +17,6 @@ graphify-out/
 
 #Ignore vscode AI rules
 .github/instructions/codacy.instructions.md
+
+# Scratch files (may hold secrets); never committed
+temp_files/

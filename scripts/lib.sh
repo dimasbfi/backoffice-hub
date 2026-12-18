@@ -22,6 +22,19 @@ scope_path() {
   ' "$WS_YAML"
 }
 
+# companion_list  ->  "<name> <path> <with>" per entry of workspace.yaml companions:
+# (repos synced together with a scope, never branched, graphed or edited)
+companion_list() {
+  awk '
+    /^companions:/ {in_c=1; next}
+    in_c && /^[^ #]/ {in_c=0}
+    in_c && /^  [a-z0-9_-]+:[[:space:]]*(#.*)?$/ { if (n!="") print n, p, w; n=$1; sub(":", "", n); p=""; w="" }
+    in_c && /^    path:/ { p=$2 }
+    in_c && /^    with:/ { w=$2 }
+    END { if (n!="") print n, p, w }
+  ' "$WS_YAML"
+}
+
 # scope_dir <scope>  ->  absolute path of the scope's repo.
 # Called as dir="$(scope_dir s)" its die only ends the subshell, so callers MUST add `|| exit 1`.
 scope_dir() {

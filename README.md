@@ -31,9 +31,11 @@ backoffice-hub is a **workspace, not an app**. It clones the four repos a backof
 - **Cross-repo tracing.** Code graphs per repo show how a screen reaches its endpoint, proto message and test.
 - **Safe by default.** Nothing here commits, pushes, merges or opens a pull request.
 
+> **Status: proof of concept.** The scripts and the hub are tested; `ship-story` has not yet run a story end to end, and QA delegation, the progress stepper and BE's "SIT on your Mac" mode are unproven on other machines. Env config for fe and be needs the config repo, which [doesn't exist yet](#configuration).
+
 ## Contents
 
-- [Quick start](#quick-start) · [Daily flow](#daily-flow)
+- [Quick start](#quick-start) · [Daily flow](#daily-flow) · [Running BE locally](#running-be-locally)
 - [Hub CLI](#hub-cli)
 - [Scripts](#scripts): [scopes](#scopes) · [sync-master](#sync-mastersh) · [start-branch](#start-branchsh) · [env](#envsh) · [graph](#graphsh) · [mani](#mani-tasks)
 - [Claude Code plugin](#claude-code-plugin): [commands](#commands) · [agents](#agents) · [pipeline](#ship-story-pipeline) · [QA harness](#qa-harness-ai-qaos)
@@ -42,6 +44,12 @@ backoffice-hub is a **workspace, not an app**. It clones the four repos a backof
 
 ## Quick start
 
+**Access you need:**
+- GitHub: this repo, the four `bfi-finance` repos in `mani.yaml`, QA's vault `bfi-finance/knowledge-management`, and QA's `bfi-finance/automation-config` (for QA's env config).
+- A GitHub token (classic) with `read:packages`, SSO-authorized for `bfi-finance`: `GH_PACKAGE_READ_TOKEN` for FE, `NODE_AUTH_TOKEN` for QA's `npm ci` (the same token works).
+- QA's shared age key `automation.txt`, from the QA team (their README, "Install the base age key").
+- In Claude Code: the Atlassian MCP server (Jira, Confluence).
+
 **Requirements:** macOS (Linux untested), git with GitHub SSH access, Node.js 18+, [Claude Code](https://docs.claude.com/en/docs/claude-code/setup) with the Atlassian MCP server (Figma MCP optional), and:
 
 ```bash
@@ -49,15 +57,24 @@ brew install mani sops age
 uv tool install graphifyy
 ```
 
+**Your personal age key** (decrypts BE secrets from the hub's config repo). It is *not* QA's `automation.txt`: that one is QA's shared key, handed out by QA for their own config.
+
+```bash
+# Create it in sops' default place on macOS (skipped when you already have one)
+K="$HOME/Library/Application Support/sops/age/keys.txt"
+mkdir -p "$(dirname "$K")" && { test -f "$K" || age-keygen -o "$K"; } && chmod 600 "$K"
+
+# Print your PUBLIC key (age1...) and send only that to the config repo owner
+age-keygen -y "$K"
+```
+
+sops reads that file automatically, together with any `SOPS_AGE_KEY_FILE` you set up for QA (`automation.txt`), so both keep working and no variable changes. On Linux the default folder is `~/.config/sops/age/`.
+
 **Set up once:**
 
 ```bash
-# Your age key. Send only the printed public key to the config repo owner.
-mkdir -p ~/.config/sops/age && age-keygen -o ~/.config/sops/age/keys.txt
-export SOPS_AGE_KEY_FILE=~/.config/sops/age/keys.txt     # add to ~/.zshrc too
-
 git clone git@github.com:dimasbfi/backoffice-hub.git && cd backoffice-hub
-mani sync                  # clone every repo into repos/, incl. repos/backoffice-config
+mani sync                  # clone every repo into repos/, incl. the config repo and QA's knowledge vault
 claude plugin marketplace update backoffice-hub   # latest plugin from main
 claude plugin install fullstack@backoffice-hub    # the /fullstack:* commands
 claude                     # trust the folder
@@ -72,7 +89,7 @@ npm run hub -- env check   # see what's missing, then set up fe, be and qa
 ## Daily flow
 
 ```bash
-npm run hub -- sync        # 1. fresh master in every repo, then their code graphs (dirty repos are skipped)
+npm run hub -- sync        # 1. fresh master in every repo (and QA's vault), then their code graphs; dirty repos are skipped
 npm run hub -- env fe      # 2. env config, SIT by default (also be, qa; e.g. `env fe uat`)
 ```
 
@@ -93,6 +110,20 @@ flowchart LR
 
 Working files (brief, plan, per-repo reports) go to `work/<KEY>/`, which is never committed. To branch without `ship-story`: `npm run hub -- branch DMTM-1234 calc-simulation`.
 
+## Running BE locally
+
+Only needed to try your BE changes against a running service; `ship-story` itself needs just `make vendor`, lint and tests. BE's own [`DEVELOPMENT.md`](repos/bravo-backoffice-service/DEVELOPMENT.md) is the reference. Two ways:
+
+| | Docker, local database | On your Mac, against SIT |
+|---|---|---|
+| Start | `colima start`, then `make server/start` in `repos/bravo-backoffice-service` | Redis, RabbitMQ, NATS in Docker: `docker-compose -f docker-compose.yml up -d redis rabbitmq nats nats-init`; then run `cmd/grpc` from your editor's debugger with `.env` |
+| Data | empty local Postgres, seeded by migrations | the shared SIT database |
+| Auth | `localauth` test personas (`make server/token`) | real SIT tokens |
+| `.env` | `.env.example` plus the service secrets the endpoints call | a BE teammate's SIT values (until the config repo exists) |
+| KMS | off | needs the Cloud KMS decrypt role on your Google account (`gcloud auth application-default login`); without it, BE developers use the development key with KMS off, and SIT's encrypted fields don't decrypt |
+
+On SIT: never run migrations (`make migrate_up` reads `.env`), and with KMS off don't create or update records that have encrypted fields.
+
 ## Hub CLI
 
 `npm run hub` opens a menu. It needs Node.js 18+ and no packages. Each item passes its exit code back and returns to the menu. The hub only calls the [scripts](#scripts) and `claude`; it adds no logic of its own except `status`.
@@ -100,7 +131,7 @@ Working files (brief, plan, per-repo reports) go to `work/<KEY>/`, which is neve
 | Item | Asks | Runs |
 |---|---|---|
 | **Workspace status** | nothing | branch, local changes, ahead/behind per repo; whether the config checkout exists |
-| **Sync master** | all repos or some | `scripts/sync-master.sh [scopes]`, then `scripts/graph.sh` for the repos it synced |
+| **Sync master** | all repos or some | `scripts/sync-master.sh [scopes]` (with `qa` or all, also QA's knowledge vault), then `scripts/graph.sh` for the scopes it synced |
 | **Env config** | check / set up / dry run → scope → env | `scripts/env.sh ...` |
 | **Code graphs** | nothing | `scripts/graph.sh <scope>` per repo |
 | **Start branch** | key, slug, type, repos | `scripts/start-branch.sh <KEY> <slug> <type> <scopes>` |
@@ -165,7 +196,7 @@ Every script runs from anywhere (it finds the workspace root) and prints help wi
 ### sync-master.sh
 
 ```bash
-scripts/sync-master.sh [scopes]
+scripts/sync-master.sh [scopes] [--no-companions]
 ```
 
 Brings each repo to a fresh local `master`: fetch, switch to `master`, fast-forward to `origin/master`, print `ok <scope>: master @ <sha>, ahead A, behind B (was on <branch>)`.
@@ -173,6 +204,7 @@ Brings each repo to a fresh local `master`: fetch, switch to `master`, fast-forw
 - Not cloned, uncommitted changes (staged, unstaged or untracked) or no local `master`: **skip**.
 - Fetch fails, no `origin/master`, or a local `master` with its own commits: **FAIL**, sort it out by hand.
 - Never merges, rebases, resets, stashes or pushes. FE `gwt` worktrees outside `repos/` are left alone.
+- **Companions** (`companions:` in `workspace.yaml`) sync together with their scope and with `all`: today QA's knowledge vault, `repos/knowledge-management`, goes with `qa`. They only get their branch synced; no story branch, graph, env config or agent edits. `--no-companions` leaves them out; `scripts/sync-master.sh knowledge-management` syncs just the vault.
 - **Exit:** 0 when every repo is `ok`, 1 otherwise.
 
 ### start-branch.sh
@@ -209,6 +241,7 @@ scripts/env.sh check [fe|be|qa|all] [env]
 | `be` | `.env` (from `.env.example` if absent), `secret/auth_pubkey.pem`, `google_application_credentials.json` | `be/<env>/` in the config repo, decrypted with `sops` |
 | `qa` | QA's `env.<env>.json`, `db.<env>.json` | QA's own tool: `npm run qa:config -- materialize --env <ENV>` |
 
+- **fe and be need the config repo**, which doesn't exist yet: until it does, they stop with "config checkout missing" (exit 2) and change nothing. Set up `.env.yarn` / `.env` by hand from the repo's sample and a teammate's values meanwhile. qa works today.
 - **SIT is the default**, case doesn't matter. fe and be accept any env folder in the config repo (`uat`, `dev`, ...); qa only `local`, `sit` or `uat`.
 - **Nothing is lost.** Existing lines are never deleted; your personal values are kept.
 - **`check`** prints `ok`, `miss`, `warn`, `note` lines with names only. A lone env name means all scopes: `env.sh check uat`. Exit 1 when anything is `miss`.
@@ -340,7 +373,7 @@ If you can't run their commands, it asks before falling back to `scope-implement
 <details>
 <summary>Requirements, gotchas and open decisions</summary>
 
-- **Vault:** set `BFI_VAULT_ROOT` to a clone of QA's `knowledge-management` vault, or their commands hard-stop.
+- **Vault:** `mani sync` clones QA's `knowledge-management` vault to `repos/knowledge-management`. Add `export BFI_VAULT_ROOT="<workspace>/repos/knowledge-management"` to `~/.zshrc`, or their commands hard-stop. `git pull` it before QA work; the workspace only reads it.
 - **Why a second session:** `bfi-qaos` fails to load as a plugin (`agents` in its `plugin.json` must list `.md` files, not a folder). Reported to QA. **Don't install it from your local clone:** that is likely to copy the whole QA repo, config secrets included, into `~/.claude`.
 - **Command-name clash:** BE ships spec-kit `/plan` and `/analyze`, which mean something else. Run AI-QAOS commands only inside the QA repo.
 - **User-scope plugins:** AI-QAOS routes to plugins such as superpowers and the Atlassian and Figma MCP servers, which must be in your own setup.
@@ -365,17 +398,18 @@ Open decisions with the QA maintainers:
 | `scopes.<name>.rules` | repo rules the agents must follow |
 | `scopes.<name>.graph` | `false` skips the code graph (proto) |
 | `scopes.qa.scope_dirs` | the only folders agents may write in the shared QA repo |
+| `companions.<name>.path`, `.with` | repos synced together with a scope but never branched, graphed or edited (QA's vault, with `qa`) |
 | `scopes.qa.delegate` | hands QA to its own harness: session folder, commands, variables, handoff folder |
 | `order`, `merge_order` | build order (contract first) and PR merge order |
 
 [`mani.yaml`](mani.yaml) holds clone URLs, folders and the [mani tasks](#mani-tasks).
 
-**Config repo.** Env config and encrypted secrets live in the private repo `dimasbfi/backoffice-workspace-config`, cloned to `repos/backoffice-config`: `fe/<env>/env.yarn`, `be/<env>/secrets.enc.env`, the BE credential files and `.sops.yaml`.
+**Config repo (planned, not created yet).** Env config and encrypted secrets are meant to live in the private repo `dimasbfi/backoffice-workspace-config`, cloned to `repos/backoffice-config`: `fe/<env>/env.yarn`, `be/<env>/secrets.enc.env`, the BE credential files and `.sops.yaml`. Encrypting BE's secrets with sops is this hub's proposal, copied from QA's setup, not a BE team rule yet: agree it with the BE owners before their secrets go in.
 
 | Variable | Default | Used by |
 |---|---|---|
-| `SOPS_AGE_KEY_FILE` | sops default (`~/Library/Application Support/sops/age/keys.txt`) | BE decryption; QA's config tool |
-| `BFI_VAULT_ROOT` | none | QA harness: the `knowledge-management` vault clone |
+| `SOPS_AGE_KEY_FILE` | none | QA's shared key (`automation.txt`) for QA's config tool; sops also reads your personal key from its default file (`~/Library/Application Support/sops/age/keys.txt`) for BE |
+| `BFI_VAULT_ROOT` | none | QA harness: the vault clone, `<workspace>/repos/knowledge-management` |
 | `AUTOMATION_CONFIG_REPO` | none | QA's config tool |
 | `BACKOFFICE_CONFIG_DIR` | `<workspace>/repos/backoffice-config` | `env.sh`, hub status |
 | `BACKOFFICE_CONFIG_REPO` | `dimasbfi/backoffice-workspace-config` | `env.sh` "clone it" message |
@@ -446,7 +480,7 @@ Messages appear as the scripts print them; `<...>` is the part that varies.
 | `error: ENV_BACKUP_DIR must be an absolute path` / `is inside the git repo` | use a full path outside every repo, or unset it |
 | `error: config be/<env> has two files for google_application_credentials.json` | ask the config owner to keep one |
 | `error: <file> is SOPS-encrypted and sops is not installed` | `brew install sops age` |
-| `error: cannot decrypt <file> ...` | set `SOPS_AGE_KEY_FILE`; check your public key is in `.sops.yaml` and the file was re-encrypted |
+| `error: cannot decrypt <file> ...` | check your personal key is at `~/Library/Application Support/sops/age/keys.txt`, its public key is in the config repo's `.sops.yaml`, and the file was re-encrypted |
 | `warn: <file> is named .enc but is not SOPS-encrypted` | tell the config owner (`sops -e -i`) |
 | `warn: be: not copied: unknown file <name>` | add its mapping to `BE_FILES` in `scripts/env.sh` |
 | `todo fe: set your own GH_PACKAGE_READ_TOKEN` | put your GitHub token in `.env.yarn` |
@@ -474,6 +508,8 @@ Messages appear as the scripts print them; `<...>` is the part that varies.
 ## Roadmap
 
 - [x] Clone URLs in `mani.yaml` verified; BE, proto and QA commands filled in `workspace.yaml`
+- [ ] Run a first story end to end with `ship-story`, then share the hub
+- [ ] Create the config repo (fe, be env config), after the BE owners agree to sops for their secrets
 - [ ] Try QA delegation on a real story
 - [ ] Fill the first rows of [`docs/system-map.md`](docs/system-map.md)
 - [ ] Move the config repo and this repo to the `bfi-finance` org; the plugin to its own repo when other teams want it

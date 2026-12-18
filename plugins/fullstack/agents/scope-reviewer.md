@@ -11,7 +11,7 @@ Input: the brief path, the plan path, the scope name and the implementer's repor
 Steps:
 1. Read `workspace.yaml` for the scope's path and commands. Read the repo's `CLAUDE.md` / `AGENTS.md` for its conventions.
 2. In the repo, run `git status` and `git diff` to see every change, including new files. For qa, flag anything outside `scope_dirs` as high.
-3. Run the scope's commands from workspace.yaml (skip TODO ones and say so).
+3. Run the scope's check commands from workspace.yaml: `format`, `vendor`, `typecheck`, and every `lint*` and `test*` command (skip ones still TODO and say so). Never run the others (`run`, `migrate_*`, `new_migration`, `env*`, `token`, `logs`, `gen`) unless the plan lists the step and the developer approved it. For `qa`, the `test*` commands run suites against a shared environment: only with the developer's go-ahead.
 4. Check:
    - The scope's tasks and the acceptance criteria they cover are met.
    - The changes match the plan and the Contract section exactly; nothing outside the plan.

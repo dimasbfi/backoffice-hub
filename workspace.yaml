@@ -49,10 +49,10 @@ scopes:
       format: "gofmt -s -w {paths}"
       lint: "make lint"                           # needs make vendor first; first run downloads golangci-lint v2.11.4 into ./bin
       test: "go test -race -failfast -trimpath -mod=vendor {paths}"   # after make vendor; e.g. ./internal/service/df2w/... ; no DB needed (sqlmock)
-      test_all: "make vendor && make test"        # CI parity; Go 1.26.10 (origin master)
+      test_all: "make vendor && make test"        # CI parity; Go version from go.mod (go fetches it if missing)
       vendor: "make vendor"                       # go mod tidy && go mod vendor; required before lint/test/run
       new_migration: "dbmate -d resources/pgsql/migrations new {name}"   # make create_migration name=... passes an empty name
-      migrate_up: "make migrate_up"               # needs dbmate CLI; defaults to compose postgres on localhost:5432
+      migrate_up: "make migrate_up"               # LOCAL DATABASE ONLY (see rules); needs dbmate CLI; defaults to compose postgres on localhost:5432
       run: "make server/start"                    # docker-compose + docker-compose.local.yml (localauth, no VPN for auth); needs colima start, .env, secret/auth_pubkey.pem, google_application_credentials.json, vendor/
       logs: "make server/logs"
       token: "make server/token PERSONA=mkt-401"   # REAL_AUTH=1 switches back to real Keycloak
@@ -63,6 +63,9 @@ scopes:
       only, reads via WithinTxContextOrDB, writes via WithinTxContextOrError, named @params with pgx.NamedArgs; update
       .env.example when config keys change).
       Schema changes: dbmate migrations in resources/pgsql/migrations + update docs/database/erd.dbml.
+      Never run migrations (migrate_up, migrate_down, dbmate) against a non-local database: make migrate_up builds its
+      DATABASE_URL from .env, and a developer's .env may point at SIT. Check POSTGRES_HOST in .env first; anything other
+      than localhost or the compose postgres: stop and ask the developer. Shared databases are migrated by the deploy pipeline.
       The repo's .claude/commands are spec-kit (/specify, /plan, /analyze, ...). The fullstack pipeline does not use them.
       PR template requires QA test cases and local evidence per case, plus Jira links: get QA's test-case IDs before the BE PR.
       Set GOPRIVATE="github.com/bfi-finance/*" (private modules).
@@ -127,9 +130,17 @@ scopes:
       Every test needs a Zephyr tag @<ProjectKey>-T<number> (e.g. @DMTM-T4021); ESLint enforces it.
       If the story has no Zephyr test case IDs yet, that is an open question, never an invented ID.
       Running suites needs env config from the protected automation-config repo and secrets: ask the developer first.
-      The repo ships its own QA harness (bfi-qaos: /context, /plan, /validate ...). See docs/qa-harness.md.
+      The repo ships its own QA harness (bfi-qaos: /context, /plan, /validate ...). See README, "QA harness (AI-QAOS)".
       QA repo docs are authoritative: follow them as-is. Changes to shared QA files (root .gitignore, CI, config, keys)
       are owned by the QA team, not this workspace: report needs, do not propose or make them here.
+
+# Repos that travel with a scope but are not part of it. Sync master keeps them on a fresh master
+# whenever their scope is synced (and with "all"). Nothing else touches them: no story branch, no code
+# graph, no env config, no agent edits.
+companions:
+  knowledge-management:
+    path: repos/knowledge-management
+    with: qa                       # QA's knowledge vault (BFI_VAULT_ROOT), read by AI-QAOS; owned by QA
 
 # Contract first. Scopes in the same inner list may run in parallel.
 order:

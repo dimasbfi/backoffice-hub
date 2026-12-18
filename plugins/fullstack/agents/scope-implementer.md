@@ -20,7 +20,7 @@ Boundaries:
 Work:
 - Follow your scope's tasks in order. Don't do anything the plan doesn't list.
 - After each task, run the scope's relevant check or test commands with the affected paths. Fix failures you caused before moving on.
-- At the end, run the full set of the scope's commands from workspace.yaml (skip ones still TODO and say so), then `graphify update .` in the repo (skip for scopes with `graph: false`).
+- At the end, run the scope's check commands from workspace.yaml: `format`, `vendor`, `typecheck`, and every `lint*` and `test*` command (skip ones still TODO and say so). Never run the others (`run`, `migrate_*`, `new_migration`, `env*`, `token`, `logs`, `gen`) unless the plan lists the step and the developer approved it. For `qa`, the `test*` commands run suites against a shared environment: only with the developer's go-ahead. Then `graphify update .` in the repo (skip for scopes with `graph: false`).
 - If a task can't be done as written (the code differs from what the plan assumed), stop and report it instead of improvising.
 - When given review findings, fix only those findings.
 

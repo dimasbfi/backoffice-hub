@@ -33,22 +33,25 @@ Usage (from the workspace root):
 Scopes: proto, be, fe, qa as a comma list without spaces, or all. Nothing here commits or pushes.`;
 
 // ---------- workspace.yaml (tiny reader for the known layout: scopes.<name>.repo/path) -----------
-function readScopes() {
+function readScopes(block = 'scopes') {
   const file = join(ROOT, 'workspace.yaml');
   if (!existsSync(file)) throw new Error(`workspace.yaml not found at ${file}`);
   const scopes = [];
   let inScopes = false, cur = null;
   for (const raw of readFileSync(file, 'utf8').split('\n')) {
     const line = raw.replace(/\s+#.*$/, '');
-    if (/^\S/.test(line) && !line.startsWith('#')) { inScopes = /^scopes:\s*$/.test(line); cur = null; continue; }
+    if (/^\S/.test(line) && !line.startsWith('#')) { inScopes = line.replace(/\s+$/, '') === `${block}:`; cur = null; continue; }
     if (!inScopes) continue;
     let m = line.match(/^ {2}([A-Za-z0-9_-]+):\s*$/);
-    if (m) { cur = { name: m[1], repo: '', path: '', graph: '' }; scopes.push(cur); continue; }
-    m = cur && line.match(/^ {4}(repo|path|graph):\s*["']?([^"'\s]+)["']?\s*$/);
+    if (m) { cur = { name: m[1], repo: '', path: '', graph: '', with: '' }; scopes.push(cur); continue; }
+    m = cur && line.match(/^ {4}(repo|path|graph|with):\s*["']?([^"'\s]+)["']?\s*$/);
     if (m) cur[m[1]] = m[2];
   }
   return scopes.filter((s) => s.path);
 }
+
+// Repos synced together with a scope (workspace.yaml companions:), e.g. QA's knowledge vault. Sync only.
+const readCompanions = () => readScopes('companions');
 
 // ---------- running things ----------------------------------------------------------------------
 const shq = (a) => (/^[\w@%+=:,./-]+$/.test(a) ? a : `'${String(a).replace(/'/g, `'\\''`)}'`);
@@ -162,10 +165,15 @@ async function syncRepos(list) {
     console.error(red(`unknown scope(s): ${bad.join(',') || '(none)'}; use ${names.join(', ')} or all, as a comma list without spaces`));
     return 1;
   }
-  const codes = await taskList('Sync master', scopes.map((s) => ({
-    title: `${s}  ${all.find((x) => x.name === s).path}`,
+  const companions = readCompanions().filter((c) => scopes.includes(c.with));
+  const repos = [
+    ...scopes.map((s) => ({ name: s, path: all.find((x) => x.name === s).path, args: [s, '--no-companions'] })),
+    ...companions.map((c) => ({ name: c.name, path: c.path, args: [c.name] })),
+  ];
+  const codes = await taskList('Sync master', repos.map(({ name: s, path, args }) => ({
+    title: `${s}  ${path}`,
     file: 'sync-master.sh',
-    args: [s],
+    args,
     finish: (code, lines) => {
       const last = [...lines].reverse().find((l) => /^(ok|skip|FAIL)\s/.test(l));
       if (!last) return { state: 'failed', title: `${s}  ${lines.at(-1) ?? `exit code ${code}`}` };
@@ -174,7 +182,7 @@ async function syncRepos(list) {
     },
   })));
   // then refresh the code graphs of the repos that are now on a fresh master, so agents read current code
-  const synced = scopes.filter((_, i) => codes[i] === 0);
+  const synced = scopes.filter((_, i) => codes[i] === 0);   // companions are never graphed
   const graphs = synced.length ? await graphRepos(synced) : 0;
   return codes.some((c) => c !== 0) || graphs !== 0 ? 1 : 0;
 }
@@ -297,10 +305,9 @@ function shipPrompt(args) {
 function docs() {
   console.log('');
   for (const [p, what] of [
-    ['README.md', 'daily use, onboarding, details'],
-    ['workspace.yaml', 'team config: repos, commands, branch pattern'],
+    ['README.md', 'everything: setup, daily flow, hub, scripts, plugin, QA harness, troubleshooting'],
+    ['workspace.yaml', 'team config: repos, commands, rules, branch pattern'],
     ['docs/system-map.md', 'FE ↔ BE ↔ proto ↔ automation links'],
-    ['docs/qa-harness.md', "QA repo's own harness"],
   ]) console.log(`  ${join(ROOT, p)}  ${dim(what)}`);
   return 0;
 }
@@ -419,18 +426,21 @@ async function select(title, items, { main = false } = {}) {
 }
 
 // ---------- menu wizards (each returns an exit code, or null when the user went back) -------------
-async function chooseScopes(verb) {
+async function chooseScopes(verb, { withCompanions = false } = {}) {
   const names = readScopes().map((s) => s.name);
+  const comps = withCompanions ? readCompanions() : [];
+  const allDesc = [names.join(', '), ...comps.map((c) => c.name)].join(' + ');
+  const someNote = comps.map((c) => `; ${c.with} also syncs ${c.name}`).join('');
   const pick = await select(`${verb}: which repos?`, [
-    { label: 'All repos', desc: names.join(', '), value: 'all' },
-    { label: 'Only some', desc: `type a comma list without spaces, from: ${names.join(',')}`, value: 'some' },
+    { label: 'All repos', desc: allDesc, value: 'all' },
+    { label: 'Only some', desc: `type a comma list without spaces, from: ${names.join(',')}${someNote}`, value: 'some' },
   ]);
   if (pick !== 'some') return pick;
   return (await ask(`Scopes, e.g. ${names.slice(1, 3).join(',')} (empty = back)`)).replace(/\s+/g, '') || null;
 }
 
 async function syncWizard() {
-  const scopes = await chooseScopes('Sync master');
+  const scopes = await chooseScopes('Sync master', { withCompanions: true });
   if (scopes === null) return null;
   screen();
   return syncRepos(scopes);

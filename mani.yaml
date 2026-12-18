@@ -19,6 +19,13 @@ projects:
     path: repos/automation-monorepo
     url: git@github.com:bfi-finance/automation-monorepo.git
     tags: [qa]
+  # QA's knowledge vault (Obsidian), read by QA's AI-QAOS harness: set BFI_VAULT_ROOT to this folder.
+  # Owned by QA; the workspace only reads it (writes go through QA's /update-knowledge). `git pull` it before QA work.
+  # Notes, not code: own tag only, so graph or other code tasks run with --tags qa never touch it.
+  knowledge-management:
+    path: repos/knowledge-management
+    url: git@github.com:bfi-finance/knowledge-management.git
+    tags: [vault]
   # Private env/secrets config repo. Proof of concept: the owner's PERSONAL repo dimasbfi/backoffice-workspace-config
   # (BE secrets owned by BE). Once proven and with org permission it moves to bfi-finance: change this url and the
   # BACKOFFICE_CONFIG_REPO default in scripts/env.sh; name and path stay. If it is missing or you have no access,
