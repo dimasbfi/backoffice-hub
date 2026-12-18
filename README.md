@@ -31,11 +31,11 @@ backoffice-hub is a **workspace, not an app**. It clones the four repos a backof
 - **Cross-repo tracing.** Code graphs per repo show how a screen reaches its endpoint, proto message and test.
 - **Safe by default.** Nothing here commits, pushes, merges or opens a pull request.
 
-> **Status: proof of concept.** The scripts and the hub are tested; `ship-story` has not yet run a story end to end, and QA delegation, the progress stepper and BE's "SIT on your Mac" mode are unproven on other machines. Env config for fe and be needs the config repo, which [doesn't exist yet](#configuration).
+> **Status: proof of concept.** The scripts and the hub are tested; `ship-story` has not yet run a story end to end, and QA delegation and the progress stepper are unproven on other machines. Env config for fe and be needs the config repo, which [doesn't exist yet](#configuration).
 
 ## Contents
 
-- [Quick start](#quick-start) · [Daily flow](#daily-flow) · [Running BE locally](#running-be-locally)
+- [Quick start](#quick-start) · [Daily flow](#daily-flow)
 - [Hub CLI](#hub-cli)
 - [Scripts](#scripts): [scopes](#scopes) · [sync-master](#sync-mastersh) · [start-branch](#start-branchsh) · [env](#envsh) · [graph](#graphsh) · [mani](#mani-tasks)
 - [Claude Code plugin](#claude-code-plugin): [commands](#commands) · [agents](#agents) · [pipeline](#ship-story-pipeline) · [QA harness](#qa-harness-ai-qaos)
@@ -109,20 +109,6 @@ flowchart LR
 4. **You** commit, push and open one PR per repo, in order: proto, be, fe, qa.
 
 Working files (brief, plan, per-repo reports) go to `work/<KEY>/`, which is never committed. To branch without `ship-story`: `npm run hub -- branch DMTM-1234 calc-simulation`.
-
-## Running BE locally
-
-Only needed to try your BE changes against a running service; `ship-story` itself needs just `make vendor`, lint and tests. BE's own [`DEVELOPMENT.md`](repos/bravo-backoffice-service/DEVELOPMENT.md) is the reference. Two ways:
-
-| | Docker, local database | On your Mac, against SIT |
-|---|---|---|
-| Start | `colima start`, then `make server/start` in `repos/bravo-backoffice-service` | Redis, RabbitMQ, NATS in Docker: `docker-compose -f docker-compose.yml up -d redis rabbitmq nats nats-init`; then run `cmd/grpc` from your editor's debugger with `.env` |
-| Data | empty local Postgres, seeded by migrations | the shared SIT database |
-| Auth | `localauth` test personas (`make server/token`) | real SIT tokens |
-| `.env` | `.env.example` plus the service secrets the endpoints call | a BE teammate's SIT values (until the config repo exists) |
-| KMS | off | needs the Cloud KMS decrypt role on your Google account (`gcloud auth application-default login`); without it, BE developers use the development key with KMS off, and SIT's encrypted fields don't decrypt |
-
-On SIT: never run migrations (`make migrate_up` reads `.env`), and with KMS off don't create or update records that have encrypted fields.
 
 ## Hub CLI
 
