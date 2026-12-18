@@ -292,7 +292,7 @@ Defined in `mani.yaml`. Select repos with `--all`, `--tags be,fe` or `--projects
 
 The `fullstack` plugin in `plugins/fullstack/` turns a Jira story into reviewed changes across the repos. It reads every team fact from [`workspace.yaml`](workspace.yaml) and stays generic itself.
 
-- **Install:** from the workspace root, then restart Claude Code. It needs GitHub access to this repo.
+- **Install (first time only):** from the workspace root, then restart Claude Code. Running `install` again later changes nothing; use Update. It needs GitHub access to this repo.
 
   ```bash
   claude plugin marketplace update backoffice-hub
@@ -300,7 +300,7 @@ The `fullstack` plugin in `plugins/fullstack/` turns a Jira story into reviewed 
   ```
 
   Trusting the folder may also offer the install, but don't rely on it: a skipped prompt leaves the plugin uninstalled.
-- **Update:** installed plugins are cached copies and don't follow `main`. After a change is merged, run `claude plugin marketplace update backoffice-hub && claude plugin update fullstack@backoffice-hub`, then restart Claude Code. Or in Claude Code: `/plugin`, pick the `backoffice-hub` marketplace, update.
+- **Update (every new version):** installed plugins are cached copies and don't follow `main`. After a change is merged, run `claude plugin marketplace update backoffice-hub && claude plugin update fullstack@backoffice-hub --scope project`, then restart Claude Code. Or in Claude Code: `/plugin`, pick the `backoffice-hub` marketplace, update.
 - **Check:** `claude plugin list` should show `fullstack@backoffice-hub` **once**, scope `project`, at the version in `plugins/fullstack/.claude-plugin/plugin.json`. A second install at scope `user` (from a plain `claude plugin install`) can win and run an old ship-story: remove it with `claude plugin uninstall fullstack@backoffice-hub --scope user`.
 - **Progress line:** while `ship-story` runs, a stepper under the prompt shows where it is: `DMTM-1234  ●──●──◉──○──○──○──○──○  Review · 3/8`. Green steps are done, the blue one blinks while it runs, amber `◉` waits for you, red `✖` stopped. It follows `work/<KEY>/progress.json`, which ship-story writes at each step, and also the brief, plan and per-scope reports it writes (so a missed progress write only makes it lag); it disappears a minute after the run ends.
 - **MCP servers:** Atlassian (Jira, Confluence) is required for `ship-story`. Figma is optional; without it, Figma links become open questions in the brief.
@@ -428,7 +428,7 @@ Messages appear as the scripts print them; `<...>` is the part that varies.
 | `/fullstack:...` commands don't show up | `claude plugin marketplace update backoffice-hub && claude plugin install fullstack@backoffice-hub --scope project`, then restart Claude Code |
 | `claude plugin marketplace update` or `install` says `backoffice-hub` is unknown | `claude plugin marketplace add dimasbfi/backoffice-hub`, then install again |
 | ship-story shows no progress line, or behaves like an older version | `claude plugin list`: two `fullstack` entries means an old user-scope install is winning; `claude plugin uninstall fullstack@backoffice-hub --scope user`, restart Claude Code |
-| the plugin behaves like an older version | `claude plugin marketplace update backoffice-hub && claude plugin update fullstack@backoffice-hub`, then restart Claude Code |
+| the plugin behaves like an older version | `claude plugin marketplace update backoffice-hub && claude plugin update fullstack@backoffice-hub --scope project`, then restart Claude Code |
 | `graphify not found: uv tool install graphifyy` | install it as shown |
 | `new   <path>: no graph yet ...` | run `/graphify .` in Claude Code in that repo, once |
 | `skip  <scope> (<path>): not cloned (run: mani sync)` | run `mani sync` |
