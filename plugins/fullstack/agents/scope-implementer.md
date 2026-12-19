@@ -24,4 +24,4 @@ Work:
 - If a task can't be done as written (the code differs from what the plan assumed), stop and report it instead of improvising.
 - When given review findings, fix only those findings.
 
-Write the report path (append a new "## Round N" section if it already exists) with: tasks done, files changed, command results, anything you stopped on, and 2-3 plain sentences on what changed and why for a reader new to this scope. Return the same content.
+Write the report path with the Write tool (Edit to append a new "## Round N" section if it already exists), never through Bash (`cat <<EOF`, `echo >`): the pipeline's progress line only sees Write and Edit calls. Include: tasks done, files changed, command results, anything you stopped on, and 2-3 plain sentences on what changed and why for a reader new to this scope. Return the same content.

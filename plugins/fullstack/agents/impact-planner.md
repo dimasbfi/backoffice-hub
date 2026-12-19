@@ -15,7 +15,7 @@ Steps:
 3. For each scope that might be affected, `cd` into its path, read its `CLAUDE.md` / `AGENTS.md`, and follow the scope's `rules` in workspace.yaml, and find the impact with its graphify graph first (`graphify query`, `graphify path`, `graphify explain`) unless the scope has `graph: false`, in which case read its `focus_dirs` directly. Then read the actual files. In the QA scope, plan writes only inside `scope_dirs`.
 4. Decide the contract first: which proto messages, fields or RPCs change, if any. Every other scope builds on that decision.
 
-Write the plan with exactly these sections:
+Write the plan with the Write tool (Edit for a revision), never through Bash (`cat <<EOF`, `echo >`): the pipeline's progress line only sees Write and Edit calls. Use exactly these sections:
 ## Summary
 ## Contract            (proto changes with exact message/field/RPC names and types, compatibility notes; or "No contract change" and why)
 ## Scopes              (touched scopes in workspace.yaml `order`, one line each on why)

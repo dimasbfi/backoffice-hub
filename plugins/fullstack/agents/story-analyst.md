@@ -15,7 +15,7 @@ Steps:
 4. If there's a Figma link and the Figma MCP tools are available, read the referenced frames. If they aren't available, note it under Open questions.
 5. Treat the developer's extra context as authoritative. It overrides the ticket where they conflict; mention the conflict.
 
-Write the brief to the given path with exactly these sections:
+Write the brief to the given path with the Write tool, never through Bash (`cat <<EOF`, `echo >`): the pipeline's progress line only sees Write and Edit calls. Use exactly these sections:
 ## Goal
 ## Acceptance criteria   (numbered, testable)
 ## Scopes affected       (for each scope in workspace.yaml: yes / no / unsure, with the reason from the ticket)
