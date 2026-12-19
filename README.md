@@ -75,7 +75,7 @@ sops reads that file automatically, together with any `SOPS_AGE_KEY_FILE` you se
 ```bash
 git clone git@github.com:dimasbfi/backoffice-hub.git && cd backoffice-hub
 mani sync                  # clone every repo into repos/, incl. the config repo and QA's knowledge vault
-claude plugin marketplace update backoffice-hub   # latest plugin from main
+claude plugin marketplace update backoffice-hub   # latest plugin from master
 claude plugin install fullstack@backoffice-hub --scope project   # the /fullstack:* commands
 claude                     # trust the folder
 scripts/graph.sh           # build the code graphs
@@ -300,7 +300,7 @@ The `fullstack` plugin in `plugins/fullstack/` turns a Jira story into reviewed 
   ```
 
   Trusting the folder may also offer the install, but don't rely on it: a skipped prompt leaves the plugin uninstalled.
-- **Update (every new version):** installed plugins are cached copies and don't follow `main`. After a change is merged, run `claude plugin marketplace update backoffice-hub && claude plugin update fullstack@backoffice-hub --scope project`, then restart Claude Code. Or in Claude Code: `/plugin`, pick the `backoffice-hub` marketplace, update.
+- **Update (every new version):** installed plugins are cached copies and don't follow `master`. After a change is merged, run `claude plugin marketplace update backoffice-hub && claude plugin update fullstack@backoffice-hub --scope project`, then restart Claude Code. Or in Claude Code: `/plugin`, pick the `backoffice-hub` marketplace, update.
 - **Check:** `claude plugin list` should show `fullstack@backoffice-hub` **once**, scope `project`, at the version in `plugins/fullstack/.claude-plugin/plugin.json`. A second install at scope `user` (from a plain `claude plugin install`) can win and run an old ship-story: remove it with `claude plugin uninstall fullstack@backoffice-hub --scope user`.
 - **Progress line:** while `ship-story` runs, a stepper under the prompt shows where it is: `DMTM-1234  ●──●──◉──○──○──○──○──○  Review · 3/8`. Green steps are done, the blue one blinks while it runs, amber `◉` waits for you, red `✖` stopped. It follows `work/<KEY>/progress.json`, which ship-story writes at each step, and also the brief, plan and per-scope reports it writes (so a missed progress write only makes it lag); it disappears a minute after the run ends.
 - **MCP servers:** Atlassian (Jira, Confluence) is required for `ship-story`. Figma is optional; without it, Figma links become open questions in the brief.
