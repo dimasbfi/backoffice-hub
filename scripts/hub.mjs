@@ -4,8 +4,8 @@
 // It only calls the existing scripts (scripts/*.sh) and Claude Code; their safety checks stay theirs.
 // It never commits, pushes or opens PRs, and never reads or prints env values.
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { basename, dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import readline from 'node:readline';
 
@@ -372,6 +372,133 @@ async function ask(question, { def = '' } = {}) {
   return answer.trim() || def;
 }
 
+// ---------- images for Extra context (macOS clipboard via osascript; no packages) ----------------
+const IMAGE_EXT = /\.(png|jpe?g|gif|webp|heic|bmp|tiff?)$/i;
+
+// The next free work/<KEY>/context/image-N<ext> (relative to ROOT), creating the folder.
+function nextImage(dir, ext) {
+  mkdirSync(join(ROOT, dir), { recursive: true });
+  const used = readdirSync(join(ROOT, dir)).map((f) => Number(/^image-(\d+)\./.exec(f)?.[1] || 0));
+  return join(dir, `image-${Math.max(0, ...used) + 1}${ext.toLowerCase()}`);
+}
+const imageRef = (rel) => `[Image ${/image-(\d+)/.exec(rel)[1]}: ${rel}]`;
+
+// An image file on disk → copied into dir; returns its reference text, or null.
+function addImageFile(src, dir) {
+  try {
+    if (!IMAGE_EXT.test(src) || !statSync(src).isFile()) return null;
+    const rel = nextImage(dir, extname(src));
+    copyFileSync(src, join(ROOT, rel));
+    return imageRef(rel);
+  } catch { return null; }
+}
+
+// The file copied in Finder (Cmd+C on a file), or null when the clipboard holds no file.
+function clipboardFile() {
+  const info = spawnSync('osascript', ['-e', 'clipboard info'], { encoding: 'utf8' }).stdout || '';
+  if (!info.includes('furl')) return null;
+  const p = (spawnSync('osascript', ['-e', 'POSIX path of (the clipboard as «class furl»)'], { encoding: 'utf8' }).stdout || '').trim();
+  return p && existsSync(p) ? p : null;
+}
+
+// Image data on the clipboard (a screenshot, "Copy image") → dir/image-N.png; its reference, or null.
+function pasteImageData(dir) {
+  const rel = nextImage(dir, '.png');
+  const abs = join(ROOT, rel).replace(/"/g, '\\"');
+  const r = spawnSync('osascript', [
+    '-e', `set f to open for access POSIX file "${abs}" with write permission`,
+    '-e', 'try', '-e', 'set eof f to 0', '-e', 'write (the clipboard as «class PNGf») to f',
+    '-e', 'on error e', '-e', 'close access f', '-e', 'error e', '-e', 'end try', '-e', 'close access f',
+  ], { encoding: 'utf8' });
+  if (r.status === 0) return imageRef(rel);
+  rmSync(join(ROOT, rel), { force: true });   // osascript created an empty file before it failed
+  return null;
+}
+
+// Pasted text that stands for image files → their references; null leaves the text as pasted.
+//   a file name alone (Cmd+V of a file copied in Finder): the copied file, when its name matches
+//   one or more paths (a file dragged from Finder): each, when every one is an image that exists
+function imagesFromPaste(chunk, dir) {
+  const t = chunk.trim();
+  if (!t || t.includes('\n')) return null;
+  if (!t.includes('/') && IMAGE_EXT.test(t)) {
+    const f = clipboardFile();
+    return f && basename(f) === t ? addImageFile(f, dir) : null;
+  }
+  const paths = [...t.matchAll(/'([^']+)'|"([^"]+)"|((?:\\.|[^\s\\])+)/g)]
+    .map((m) => m[1] ?? m[2] ?? m[3].replace(/\\(.)/g, '$1'));
+  if (!paths.length || !paths.every((p) => p.startsWith('/') && IMAGE_EXT.test(p) && existsSync(p))) return null;
+  const refs = paths.map((p) => addImageFile(p, dir));
+  return refs.every(Boolean) ? refs.join(' ') : null;
+}
+
+// Multi-line text, like Claude Code's prompt box. Enter sends; Shift+Enter (terminals that send ESC+Enter,
+// e.g. VS Code with Claude Code's keybinding), Option+Enter or "\" then Enter add a line; pasted text keeps
+// its lines; an image (clipboard data, a file copied in Finder, a file dragged in) is copied into imageDir
+// and shown as [Image N: path]; Esc goes back (null).
+// Piped input: one line, as ask().
+async function askMultiline(question, { imageDir } = {}) {
+  if (!TTY) {
+    const a = await ask(question);
+    return a;
+  }
+  const hint = dim(`Enter send · Shift+Enter or \\ Enter new line · Ctrl+V paste image${imageDir ? '' : ' (off)'} · Esc back`);
+  const head = `${bold('?')} ${question}`;
+  const out = process.stdout;
+  let text = '', pasting = false, pasteFrom = 0, drawn = 0, note = '';
+  const rows = (line) => Math.max(1, Math.ceil(line.replace(/\x1b\[[0-9;]*m/g, '').length / (out.columns || 80)));
+  const draw = () => {
+    const lines = [head, hint, ...(note ? [yellow(note)] : []), ...text.split('\n').map((l, i) => `${i ? '  ' : cyan('› ')}${l}`)];
+    out.write(`\r${drawn > 1 ? `\x1b[${drawn - 1}A` : ''}\x1b[J${lines.join('\n')}`);
+    drawn = lines.reduce((n, l) => n + rows(l), 0);
+  };
+  return new Promise((done) => {
+    const finish = (v) => {
+      process.stdin.removeListener('keypress', onKey);
+      out.write('\x1b[?2004l\n');               // bracketed paste off
+      process.stdin.setRawMode(false);
+      process.stdin.pause();
+      done(v);
+    };
+    const onKey = (str, key = {}) => {
+      note = '';
+      if (key.ctrl && key.name === 'c') { finish(null); bye(130); }
+      if (key.name === 'paste-start') { pasting = true; pasteFrom = text.length; return; }
+      if (key.name === 'paste-end') {
+        pasting = false;
+        const refs = imageDir ? imagesFromPaste(text.slice(pasteFrom), imageDir) : null;
+        if (refs) text = `${text.slice(0, pasteFrom)}${refs} `;
+        draw();
+        return;
+      }
+      if (key.name === 'return' || key.name === 'enter') {
+        if (pasting || key.meta || key.shift) text += '\n';
+        else if (text.endsWith('\\')) text = `${text.slice(0, -1)}\n`;
+        else return finish(text.trim());
+      } else if (key.name === 'escape' && !pasting) return finish(null);
+      else if (key.name === 'backspace') text = text.slice(0, -1);
+      else if (key.ctrl && key.name === 'u') text = '';
+      else if (key.ctrl && key.name === 'v') {
+        const file = imageDir ? clipboardFile() : null;
+        const img = !imageDir ? null : file ? addImageFile(file, imageDir) : pasteImageData(imageDir);
+        if (img) text += `${text && !/\s$/.test(text) ? ' ' : ''}${img} `;
+        else {
+          const clip = spawnSync('pbpaste', { encoding: 'utf8' }).stdout || '';
+          if (clip) text += clip.replace(/\r\n?/g, '\n'); else note = 'Clipboard holds no image or text.';
+        }
+      } else if (str && !key.ctrl && !key.meta && (str >= ' ' || str === '\t')) text += str;
+      else if (str && pasting && str === '\n') text += '\n';
+      if (!pasting) draw();
+    };
+    readline.emitKeypressEvents(process.stdin);
+    process.stdin.setRawMode(true);
+    process.stdin.resume();
+    process.stdin.on('keypress', onKey);
+    out.write('\x1b[?2004h');                   // bracketed paste on: a pasted newline is text, not Enter
+    draw();
+  });
+}
+
 // items: [{ label, desc?, value }]; returns the value, or null for back (q / Esc / empty / "← Main menu")
 async function select(title, items, { main = false } = {}) {
   if (TTY) {
@@ -491,7 +618,9 @@ async function shipWizard() {
     { label: 'fe only', value: 'fe' }, { label: 'be only', value: 'be' }, { label: 'qa only', value: 'qa' },
   ]);
   if (!scope) return null;
-  const context = await ask('Extra context for the agents (optional, Enter to skip)');
+  const context = await askMultiline('Extra context for the agents (optional, Enter on empty to skip)',
+    { imageDir: /^[A-Z][A-Z0-9]+-\d+(-\d+)*$/.test(key) ? join('work', key, 'context') : undefined });
+  if (context === null) return null;
   const args = [key, ...(scope === 'none' ? [] : ['--scope', scope]), ...(context ? [context] : [])];
   console.log(dim('It analyzes and plans first, then stops for your approval before any branch or code.'));
   return claude(shipPrompt(args).prompt);

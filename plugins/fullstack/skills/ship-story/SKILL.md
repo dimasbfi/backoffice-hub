@@ -20,7 +20,7 @@ Working folder: `work/<KEY>/` (create it). Brief: `01-brief.md`. Plan: `02-plan.
 **Progress line.** The plugin draws a stepper under the prompt from `work/<KEY>/progress.json`. Write that whole file with the Write tool each time you start a step, stop to wait for the developer, stop on a failure, or resume. Never write it through Bash (`echo >`, `cat <<EOF`): the stepper only sees Write and Edit calls, so a Bash write leaves the line stuck. The file: `{"stage": "<stage>", "state": "<running|waiting|failed|done>"}`. Stages by step: 1 `task`, 2 `plan`, 3 `review`, 4 `approval` (always `waiting`), 5 `branch`, 6 `implement`, 7 and 8 `check`, 9 `report`; after the report, `report` with `done`. A wait inside a step (a QA handoff, a `stop` line, a question) is that step's stage with `waiting`. It only draws the line: never skip, reorder or delay a step for it.
 You are the orchestrator. Delegate every stage to its subagent and don't do the stages yourself. Each subagent sees only its prompt, so give it the full paths, the scope name and everything else it needs.
 
-1. **Analyze**: run `story-analyst` with KEY, the brief path and the extra context.
+1. **Analyze**: run `story-analyst` with KEY, the brief path and the extra context, word for word with its line breaks and any `[Image N: <path>]` references (the hub saves pasted images under `work/<KEY>/context/`).
 2. **Plan**: run `impact-planner` with the brief path and the plan path. The plan says which scopes the story touches.
 3. **Review the plan**: run `plan-reviewer`. If VERDICT is REVISE, send its findings to `impact-planner` and review again. At most 2 revision rounds.
 4. **STOP and ask the developer.** Show:

@@ -121,7 +121,7 @@ Working files (brief, plan, per-repo reports) go to `work/<KEY>/`, which is neve
 | **Env config** | check / set up / dry run → scope → env | `scripts/env.sh ...` |
 | **Code graphs** | nothing | `scripts/graph.sh <scope>` per repo |
 | **Start branch** | key, slug, type, repos | `scripts/start-branch.sh <KEY> <slug> <type> <scopes>` |
-| **Ship story** | key, repos, extra context | `claude "/fullstack:ship-story ..."` |
+| **Ship story** | key, repos, extra context (multi-line: Shift+Enter or `\` Enter for a new line; images: paste a file copied in Finder (Cmd+V), a screenshot from the clipboard (Ctrl+V), or drag a file in; each is copied to `work/<KEY>/context/` and shown as `[Image N]`) | `claude "/fullstack:ship-story ..."` |
 | **Trace feature** | feature or endpoint | `claude "/fullstack:trace-feature ..."` |
 | **Docs** | nothing | where to read more |
 

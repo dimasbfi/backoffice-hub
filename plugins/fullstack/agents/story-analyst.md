@@ -13,7 +13,7 @@ Steps:
 2. Fetch the Jira ticket with the Atlassian MCP tools: summary, description, acceptance criteria, comments, attachments, linked issues and subtasks (FE, BE and QA subtasks often carry scope detail).
 3. Fetch every linked Confluence page and read the parts relevant to this story (API contracts, business rules, test scenarios).
 4. If there's a Figma link and the Figma MCP tools are available, read the referenced frames. If they aren't available, note it under Open questions.
-5. Treat the developer's extra context as authoritative. It overrides the ticket where they conflict; mention the conflict.
+5. Treat the developer's extra context as authoritative. It overrides the ticket where they conflict; mention the conflict. It may span several lines and name image files, written like `[Image 1: work/<KEY>/context/image-1.png]` (screenshots, designs, error messages): open each one with the Read tool and use what it shows, citing it as "from developer (image 1)". If one can't be opened, say so under Open questions.
 
 Write the brief to the given path with the Write tool, never through Bash (`cat <<EOF`, `echo >`): the pipeline's progress line only sees Write and Edit calls. Use exactly these sections:
 ## Goal
